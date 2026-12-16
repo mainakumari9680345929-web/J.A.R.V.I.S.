@@ -159,10 +159,10 @@ The owner can rename the assistant on request (for example, “Change your name 
 - Text-to-speech replies using Android's installed speech engine.
 - Basic offline command responses for time, date, greetings, identity, and help.
 - Private notes with local add/delete and app-private preference storage.
-- No network permission; microphone permission is requested only for tap-to-start voice input.
+- No network permission; microphone permission is requested only for tap-to-start voice input. Web search is handed to the browser after an explicit tap.
 
 **Added in the current development branch (prototype brain and tool-routing foundation):**
-- Allow-listed local tool router for navigation to Home, Assistant, Notes, Code Lab, and Settings.
+- Allow-listed local tool router for navigation to Home, Assistant, Notes, Code Lab, Web Search, and Settings.\n- Web Search screen: explicit user-triggered handoff to a Google HTTPS search page in the external browser; voice phrases can prefill but do not submit a query.
 - Typed routing outcomes and a confirmation-required response for the app-lock request; no sensitive action is silently executed.
 - No arbitrary code, shell, URL, or external intent execution through the router.
 - Modular offline brain with intent classification, confidence labels, conservative unknown-answer handling, and repeat-last-reply support.
@@ -174,7 +174,7 @@ The owner can rename the assistant on request (for example, “Change your name 
 - Voice-command name changes and wake-phrase updates (display-name setting exists; voice is not implemented).
 - Real biometric/device-credential authentication and secure guest isolation.
 - Always-on wake phrase or background listening.
-- Online AI, web search integration, or offline AI model.
+- Online AI integration or offline AI model. Browser-based web search is now implemented as an explicit handoff; JARVIS does not read or summarize browser results.
 - Generative AI model integration (cloud or on-device), semantic understanding beyond the small intent set, and owner-controlled persistent memory/adaptive learning.
 - Photo/video understanding and educational video workflows.
 - Photo/video/document editing tools.
