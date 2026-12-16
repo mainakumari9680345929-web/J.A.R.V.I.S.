@@ -461,10 +461,16 @@ private fun CodeLabScreen(onStatus: (String) -> Unit) {
     var filename by remember { mutableStateOf("MyCode.kt") }
     var code by remember { mutableStateOf("fun main() {\n    println(\"Hello from JARVIS\")\n}") }
     var note by remember { mutableStateOf("Your code stays on this device.") }
+    val cloudBrain = remember { OpenAiCloudBrain(context) }
+    var aiTask by remember { mutableStateOf("Debug") }
+    var aiInstruction by remember { mutableStateOf("") }
+    var aiResult by remember { mutableStateOf("") }
+    var aiBusy by remember { mutableStateOf(false) }
+    var showCodeConsent by remember { mutableStateOf(false) }
     val languages = listOf("Kotlin", "Python", "Java", "JavaScript", "C++", "HTML", "CSS")
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("CODE LAB", color = Cyan, fontSize = 20.sp)
-        Text("Write, edit and save code locally. Code execution and AI code generation are not enabled.",
+        Text("Write and save code locally, or use optional cloud AI to generate, debug, explain and improve code.",
             color = Muted, fontSize = 12.sp)
         OutlinedTextField(value = filename, onValueChange = { filename = it },
             label = { Text("File name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -487,6 +493,51 @@ private fun CodeLabScreen(onStatus: (String) -> Unit) {
                 modifier = Modifier.fillMaxWidth().height(260.dp).padding(12.dp)
                     .verticalScroll(rememberScrollState()),
                 textStyle = TextStyle(color = Color(0xFFD8F4FF), fontFamily = FontFamily.Monospace, fontSize = 13.sp))
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("AI CODING ASSISTANT", color = Cyan, fontSize = 15.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf("Generate", "Debug", "Explain", "Improve").forEach { task ->
+                        FilterChip(
+                            selected = aiTask == task,
+                            onClick = { aiTask = task },
+                            label = { Text(task, fontSize = 11.sp) }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = aiInstruction,
+                    onValueChange = { aiInstruction = it },
+                    label = { Text(if (aiTask == "Generate") "Describe what you want to build" else "Extra details or error message (optional)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2
+                )
+                Button(
+                    onClick = { showCodeConsent = true },
+                    enabled = cloudBrain.hasApiKey() && !aiBusy &&
+                        (aiTask == "Generate" && aiInstruction.isNotBlank() || code.isNotBlank()),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (aiBusy) "AI is working…" else "$aiTask with AI — review & approve") }
+                if (!cloudBrain.hasApiKey()) {
+                    Text("Connect an API key in AI Brain first. No code is sent until you approve a request.", color = Muted, fontSize = 11.sp)
+                }
+                if (aiResult.isNotBlank()) {
+                    Text("AI RESULT", color = Cyan, fontSize = 12.sp)
+                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF06101B))) {
+                        Text(aiResult, color = Color.White, modifier = Modifier.fillMaxWidth().padding(10.dp))
+                    }
+                    val suggestedCode = Regex("(?s)\u0060\u0060\u0060[\\w+#.-]*\\s*([\\s\\S]*?)\u0060\u0060\u0060")
+                        .find(aiResult)?.groupValues?.getOrNull(1)?.trim()
+                    if (!suggestedCode.isNullOrBlank()) {
+                        OutlinedButton(onClick = {
+                            code = suggestedCode
+                            note = "AI suggestion inserted. Review it before saving or using it."
+                            onStatus("AI code suggestion inserted for review")
+                        }) { Text("Insert suggested code into editor") }
+                    }
+                }
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
@@ -511,7 +562,35 @@ private fun CodeLabScreen(onStatus: (String) -> Unit) {
             }) { Text("Starter template") }
         }
         Text(note, color = Muted, fontSize = 12.sp)
-        Text("Safety: this editor does not execute code.", color = Muted, fontSize = 11.sp)
+        Text("Safety: JARVIS does not execute generated code. Review suggestions carefully before saving or running them elsewhere.", color = Muted, fontSize = 11.sp)
+    }
+    if (showCodeConsent) {
+        val taskPrompt = when (aiTask) {
+            "Generate" -> "Write a complete $language solution for this request: ${aiInstruction.trim()}. Return the complete source code in a fenced code block, then briefly explain it."
+            "Debug" -> "Debug this $language code. Identify likely errors, explain why they occur, and provide a corrected complete version in a fenced code block. Extra error details: ${aiInstruction.trim()}\n\nCode:\n$code"
+            "Explain" -> "Explain this $language code clearly, step by step. Do not execute it.\n\nCode:\n$code\n\nExtra focus: ${aiInstruction.trim()}"
+            else -> "Review and improve this $language code for correctness, readability and maintainability. Explain changes and provide the improved complete code in a fenced code block. Extra requirements: ${aiInstruction.trim()}\n\nCode:\n$code"
+        }
+        AlertDialog(
+            onDismissRequest = { showCodeConsent = false },
+            title = { Text("Send code to cloud AI?") },
+            text = { Text("This will send your current editor code and the instruction shown in this request to OpenAI. Do not include passwords, API keys, private tokens or personal data. Continue?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showCodeConsent = false
+                    aiBusy = true
+                    Thread {
+                        val result = runCatching { cloudBrain.generate(taskPrompt, OpenAiCloudBrain.DEFAULT_MODEL) }
+                        Handler(Looper.getMainLooper()).post {
+                            aiResult = result.getOrElse { "AI coding request failed: ${it.message ?: "Unknown error"}" }
+                            aiBusy = false
+                            onStatus(if (result.isSuccess) "AI coding result ready for review" else "AI coding request failed")
+                        }
+                    }.start()
+                }) { Text("Send and continue") }
+            },
+            dismissButton = { TextButton(onClick = { showCodeConsent = false }) { Text("Cancel") } }
+        )
     }
 }
 
