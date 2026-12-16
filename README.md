@@ -2,7 +2,7 @@
 
 A privacy-first Android assistant prototype built with Kotlin and Jetpack Compose.
 
-## Included in this foundation
+## Included in this foundation\n- AndroidX BiometricPrompt owner gate on app launch and manual lock, using strong biometrics or the device PIN/pattern/password. No personal screens are shown until authentication succeeds.
 - Dark dashboard, Code Lab and settings screens.
 - Locally saved code in app-private storage.
 - Locally changeable assistant display name.
@@ -30,7 +30,7 @@ The workflow runs `gradle :app:assembleDebug` on pushes to the development branc
 Always-on wake phrase, advanced AI/cloud connection, offline language model, biometric owner authentication, signed self-updates/rollback, syntax highlighting, code execution, photo/video understanding and editing, and APK release signing.
 
 ## Security notes
-The local lock is only a UI pause, not a security boundary. This app does not request network access and does not execute edited code. Never store passwords or API keys in source files.
+The app now gates its private screens behind AndroidX BiometricPrompt using a strong biometric or the configured device credential. This is an additional app-level gate, not a guarantee against device compromise; keep Android updated and use a strong screen lock. This app does not request network access and does not execute edited code. Never store passwords or API keys in source files.
 
 
 ## Offline AI brain foundation
