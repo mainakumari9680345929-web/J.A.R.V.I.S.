@@ -150,19 +150,23 @@ The owner can rename the assistant on request (for example, “Change your name 
 
 ## 15. Current implementation status (prototype 0.3.0)
 
-**Present in the current source:**
+**Present in the current source (voice/notes additions are prototype-level and require device testing):**
 - JARVIS-style Compose dashboard.
 - Basic Code Lab with editable code, language selection/templates, and local save to app-private storage.
 - Safe in-app lock screen/state (prototype only; not a security boundary).
 - Customizable assistant display name in Settings, persisted locally using app preferences.
-- No network or microphone permission in the starter manifest.
+- Tap-to-start speech recognition using the Android speech recognition service, with an explicit microphone permission request.
+- Text-to-speech replies using Android's installed speech engine.
+- Basic offline command responses for time, date, greetings, identity, and help.
+- Private notes with local add/delete and app-private preference storage.
+- No network permission; microphone permission is requested only for tap-to-start voice input.
 
 **Not yet implemented:**
 - Voice-command name changes and wake-phrase updates (display-name setting exists; voice is not implemented).
 - Real biometric/device-credential authentication and secure guest isolation.
-- Voice input/output or wake phrase.
+- Always-on wake phrase or background listening.
 - Online AI, web search integration, or offline AI model.
-- Persistent approved learning/memory system.
+- Advanced AI/cloud integration and approved adaptive learning/memory system.
 - Photo/video understanding and educational video workflows.
 - Photo/video/document editing tools.
 - Real code generation/debugging AI, syntax highlighting, compiler, or sandboxed execution.
