@@ -91,7 +91,7 @@ private fun scanDevice(context: Context): DeviceScanReport {
             }.distinct()
             if (granted.isNotEmpty()) {
                 val label = runCatching {
-                    pm.getApplicationLabel(info.applicationInfo).toString()
+                    info.applicationInfo?.let { pm.getApplicationLabel(it).toString() } ?: packageName
                 }.getOrDefault(packageName)
                 findings.add("$label — ${granted.joinToString()}")
             }
