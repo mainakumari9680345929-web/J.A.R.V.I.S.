@@ -321,14 +321,14 @@ private fun PluginsScreen() {
         Triple("Offline Brain", "Built-in • Basic intent recognition and offline replies.", "ACTIVE"),
         Triple("Tool Router", "Built-in • Approved navigation commands inside JARVIS.", "ACTIVE"),
         Triple("Voice Input & Speech", "Built-in • Tap-to-start speech recognition and spoken replies.", "ACTIVE"),
-        Triple("Web Search", "Future integration • No search provider is connected.", "NOT CONNECTED"),
+        Triple("Web Search", "Built-in • Opens your query in the phone browser after you tap Search.", "ACTIVE"),
         Triple("Advanced AI Provider", "Future integration • No cloud API or model is configured.", "NOT CONNECTED"),
         Triple("Photo Understanding", "Future integration • Image analysis is not available yet.", "NOT CONNECTED"),
         Triple("Video Tools", "Future integration • Video analysis/editing is not available yet.", "NOT CONNECTED")
     )
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("PLUGIN CENTER", color = Cyan, fontSize = 20.sp)
-        Text("View JARVIS modules and planned integrations. External plugins are not installed or connected in this build.",
+        Text("View built-in modules and planned integrations. Web Search hands off to your chosen browser; other external integrations are not connected.",
             color = Muted, fontSize = 12.sp)
         plugins.forEach { (name, detail, state) ->
             Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
@@ -341,7 +341,7 @@ private fun PluginsScreen() {
                 }
             }
         }
-        Text("Safety: this screen is an inventory only. It does not download code, grant permissions, or connect accounts. A future plugin must declare permissions and request your approval before accessing data or performing sensitive actions.",
+        Text("Safety: this screen does not download plugin code or connect accounts. Web searches leave JARVIS only after you tap Search and are sent to Google in your browser. Future plugins must request approval before sensitive access.",
             color = Muted, fontSize = 11.sp)
     }
 }
