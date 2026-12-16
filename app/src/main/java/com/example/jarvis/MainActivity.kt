@@ -7,7 +7,10 @@ import android.net.Uri
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
+import androidx.biometric.BiometricPrompt
+import androidx.biometric.BiometricManager
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -41,15 +44,63 @@ private val Panel = Color(0xFF10263A)
 private val Cyan = Color(0xFF42D9F5)
 private val Muted = Color(0xFFAAC1D2)
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+    private var authenticated by mutableStateOf(false)
+    private var authenticationMessage by mutableStateOf("Authenticate with your phone's screen lock or biometric to open JARVIS.")
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { JarvisApp() }
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    authenticated = true
+                    authenticationMessage = "Owner authentication successful."
+                }
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    authenticated = false
+                    authenticationMessage = "Authentication not completed: $errString"
+                }
+                override fun onAuthenticationFailed() {
+                    authenticationMessage = "Authentication not recognized. Try again."
+                }
+            })
+        val promptInfo = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock JARVIS")
+            .setSubtitle("Verify with your device credential or strong biometric")
+            .setAllowedAuthenticators(
+                BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            )
+            .build()
+        setContent {
+            JarvisApp(
+                authenticated = authenticated,
+                authenticationMessage = authenticationMessage,
+                onAuthenticate = {
+                    val availability = BiometricManager.from(this).canAuthenticate(
+                        BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                    )
+                    if (availability == BiometricManager.BIOMETRIC_SUCCESS) {
+                        prompt.authenticate(promptInfo)
+                    } else {
+                        authenticationMessage = when (availability) {
+                            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ->
+                                "Set up a screen lock or enroll a strong biometric in Android Settings first."
+                            BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE ->
+                                "No supported biometric hardware. Use a configured device screen lock."
+                            else -> "Device authentication is unavailable. Check your Android screen-lock settings."
+                        }
+                    }
+                },
+                onLock = { authenticated = false }
+            )
+        }
     }
 }
 
 @Composable
-fun JarvisApp() {
+fun JarvisApp(\n    authenticated: Boolean,\n    authenticationMessage: String,\n    onAuthenticate: () -> Unit,\n    onLock: () -> Unit\n) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("jarvis_preferences", android.content.Context.MODE_PRIVATE) }
     var assistantName by remember { mutableStateOf(prefs.getString("assistant_name", "JARVIS") ?: "JARVIS") }
@@ -124,7 +175,7 @@ fun JarvisApp() {
                     Icon(Icons.Default.Security, contentDescription = "Security", tint = Cyan)
                 }
                 Spacer(Modifier.height(14.dp))
-                if (locked) {
+                if (!authenticated) {
                     Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
                         Column(Modifier.padding(20.dp)) {
                             Text("$assistantName LOCKED", color = Cyan, fontSize = 20.sp)
@@ -194,7 +245,7 @@ fun JarvisApp() {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(status, color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { locked = true; status = "JARVIS safely locked" }) {
+                            TextButton(onClick = { onLock(); brain.clearSessionMemory(); status = "JARVIS locked • session memory cleared" }) {
                                 Icon(Icons.Default.Lock, null, tint = Cyan)
                                 Text(" Lock", color = Cyan)
                             }
