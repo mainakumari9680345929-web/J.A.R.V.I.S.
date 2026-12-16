@@ -6,7 +6,7 @@
 
 ## 1. Core purpose and interaction
 
-JARVIS is a personal assistant with a futuristic interface, voice and touch interaction, online and offline operation, learning/teaching support, coding tools, creative editing tools, and secure use across the owner's paired phones.
+JARVIS is a personal assistant with a futuristic interface, voice and touch interaction, online and offline operation, learning/teaching support, coding tools, and creative editing tools.
 
 Requested core interactions:
 - Voice conversations with spoken responses.
@@ -47,7 +47,7 @@ Both modes are required.
 - Personal JARVIS data and owner features are available only after owner authentication.
 - Use Android BiometricPrompt (fingerprint/biometric where supported) with Android device credential/PIN as fallback for sensitive operations.
 - Voice recognition may be an optional convenience signal, but must never be the only security factor because voices can be imitated or recorded.
-- Guest mode must keep private notes, memories, conversations, code, paired devices, and settings locked.
+- Guest mode must keep private notes, memories, conversations, code, and settings locked.
 - Use Android application sandboxing, encrypted local storage, secure key storage, least-privilege permissions, and no hard-coded API secrets.
 - Request microphone, camera, files/media, network, and other permissions only when a feature needs them.
 - Never give another app or AI access to JARVIS data without the owner's explicit approval.
@@ -112,30 +112,7 @@ Requested creative and productivity assistance:
 - Help plan edits, apply approved changes, and preview results before overwriting originals.
 - Keep originals unchanged by default; create a separate edited copy unless the owner explicitly chooses otherwise.
 
-## 10. Multi-phone connection over Wi-Fi — BOTH modes selected
-
-The user selected **both session transfer and remote assistance**.
-
-**Session transfer:**
-- Pair another phone owned/authorized by the user.
-- Continue conversations and approved work on the second phone.
-- Sync/transfer approved project progress and files.
-
-**Remote assistance:**
-- Send commands to approved JARVIS features on a paired phone.
-- Transfer approved files and manage the connection.
-- Remote actions must be visible and require the relevant permission on the receiving phone.
-
-**Mandatory connection security:**
-- Pairing approval on both phones, preferably with a short-lived pairing code/QR and confirmation.
-- Strong device identity and owner authentication.
-- Encrypted communication with authenticated peers; do not expose an unauthenticated listener on Wi-Fi.
-- Per-operation consent for sensitive actions, with clear indication on the receiving device.
-- Revoke pairing and disconnect at any time.
-- No hidden access, stealth control, bypassing locks, or controlling devices without their owner's consent.
-- Support only Android APIs and platform-approved mechanisms; remote control of arbitrary apps may be restricted by Android and must not bypass those restrictions.
-
-## 11. User interface and device constraints
+## 10. User interface and device constraints
 
 - Futuristic JARVIS-style interface, but simple and usable.
 - Voice and touch controls.
@@ -151,7 +128,7 @@ The user selected **both session transfer and remote assistance**.
 - No automatic cloud uploads of personal conversations, images, code, or memories.
 - Explain what information leaves the device before online requests or device sync.
 - Encrypt sensitive local data and network transfers.
-- Keep an audit/history of paired devices and sensitive actions, with owner controls to clear it.
+- Keep an audit/history of sensitive actions, with owner controls to clear it.
 
 ## 13. Customizable assistant name
 
@@ -189,7 +166,7 @@ The owner can rename the assistant on request (for example, “Change your name 
 - Photo/video understanding and educational video workflows.
 - Photo/video/document editing tools.
 - Real code generation/debugging AI, syntax highlighting, compiler, or sandboxed execution.
-- Secure multi-phone pairing, session transfer, or remote assistance.
+
 - Signed self-updates, isolated update testing, compatibility checks, and rollback.
 - Production-grade encryption/key management and audit controls.
 
