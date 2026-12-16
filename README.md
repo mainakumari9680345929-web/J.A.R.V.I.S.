@@ -6,8 +6,11 @@ A privacy-first Android assistant prototype built with Kotlin and Jetpack Compos
 - Dark dashboard, Code Lab and settings screens.
 - Locally saved code in app-private storage.
 - Locally changeable assistant display name.
+- Tap-to-start speech input and Android text-to-speech replies.
+- Basic offline command responses for time, date, greetings, and help.
+- Private local notes with add/delete controls.
 - Non-destructive in-app lock screen.
-- No Internet or microphone permission in the manifest.
+- Microphone permission is requested only when the user taps the voice control; no always-on listening.
 - No multi-device pairing or remote-control functionality.
 - GitHub Actions build check for the debug APK.
 
@@ -24,7 +27,7 @@ Open the repository in Android Studio and allow Gradle sync. If the Gradle wrapp
 The workflow runs `gradle :app:assembleDebug` on pushes to the development branch and pull requests to main. A green workflow is required before calling this build verified.
 
 ## Not implemented yet
-Voice input/wake phrase, speech output, AI/cloud connection, offline language model, biometric owner authentication, signed self-updates/rollback, syntax highlighting, code execution and APK release signing.
+Always-on wake phrase, advanced AI/cloud connection, offline language model, biometric owner authentication, signed self-updates/rollback, syntax highlighting, code execution, photo/video understanding and editing, and APK release signing.
 
 ## Security notes
 The local lock is only a UI pause, not a security boundary. This app does not request network access and does not execute edited code. Never store passwords or API keys in source files.
