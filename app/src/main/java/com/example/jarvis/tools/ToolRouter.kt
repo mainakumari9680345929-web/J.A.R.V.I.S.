@@ -16,7 +16,7 @@ data class ToolDefinition(
 )
 
 sealed class ToolRoute {
-    data class Navigate(val destination: String, val toolId: String) : ToolRoute()
+    data class Navigate(val destination: String, val toolId: String, val query: String? = null) : ToolRoute()
     data class NeedsConfirmation(val action: String, val message: String) : ToolRoute()
     data class NotMatched(val message: String = "No approved tool matched this request.") : ToolRoute()
 }
@@ -28,6 +28,7 @@ class ToolRouter {
         ToolDefinition("open_notes", "Open local notes", ToolRisk.READ_ONLY),
         ToolDefinition("open_code_lab", "Open the local code editor", ToolRisk.READ_ONLY),
         ToolDefinition("open_settings", "Open assistant settings", ToolRisk.READ_ONLY),
+        ToolDefinition("web_search", "Open the web search screen with an optional query", ToolRisk.READ_ONLY),
         ToolDefinition("lock_app", "Pause the JARVIS interface", ToolRisk.CONFIRMATION_REQUIRED)
     )
 
@@ -37,7 +38,7 @@ class ToolRouter {
         val input = normalize(rawInput)
         if (input.isBlank()) return ToolRoute.NotMatched()
 
-        val destinations = listOf(
+        val searchPrefix = listOf("search web for ", "web search for ", "search for ").firstOrNull { input.startsWith(it) }\n        if (searchPrefix != null) {\n            val query = input.removePrefix(searchPrefix).trim()\n            if (query.isNotBlank()) return ToolRoute.Navigate("Web Search", "web_search", query)\n        }\n        if (input in listOf("web search", "open web search", "search the web")) {\n            return ToolRoute.Navigate("Web Search", "web_search")\n        }\n\n        val destinations = listOf(
             Triple("open_notes", "Notes", listOf("open notes", "show notes", "go to notes", "my notes")),
             Triple("open_code_lab", "Code", listOf("open code", "open code lab", "code lab", "go to coding")),
             Triple("open_settings", "Settings", listOf("open settings", "assistant settings", "go to settings")),
