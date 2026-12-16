@@ -50,3 +50,8 @@ The Assistant can route a small allow-listed set of navigation requests:
 - The router returns typed outcomes (navigation, confirmation-required, or no match).
 - The "lock app" voice/text request does not lock automatically; the user must tap the visible Lock control.
 - The router does not execute arbitrary code, shell commands, URLs, or external Android intents.
+
+
+## Plugin Center
+
+The app now includes a **Plugins** screen in the main navigation. It lists the built-in Offline Brain, Tool Router, and Voice modules, and clearly marks planned integrations (Web Search, Advanced AI, Photo Understanding, and Video Tools) as not connected. This first version is an inventory only: it does not download plugin code, connect accounts, request extra permissions, or imply that future integrations are already available.
