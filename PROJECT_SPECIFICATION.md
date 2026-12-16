@@ -161,7 +161,10 @@ The owner can rename the assistant on request (for example, “Change your name 
 - Private notes with local add/delete and app-private preference storage.
 - No network permission; microphone permission is requested only for tap-to-start voice input.
 
-**Added in the current development branch (prototype brain foundation):**
+**Added in the current development branch (prototype brain and tool-routing foundation):**
+- Allow-listed local tool router for navigation to Home, Assistant, Notes, Code Lab, and Settings.
+- Typed routing outcomes and a confirmation-required response for the app-lock request; no sensitive action is silently executed.
+- No arbitrary code, shell, URL, or external intent execution through the router.
 - Modular offline brain with intent classification, confidence labels, conservative unknown-answer handling, and repeat-last-reply support.
 - Short conversation session context held in RAM only; it is not persisted or uploaded.
 - Provider interface for a future owner-approved AI service; no cloud provider or network connection is currently configured.
