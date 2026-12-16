@@ -100,12 +100,16 @@ class MainActivity : FragmentActivity() {
 }
 
 @Composable
-fun JarvisApp(\n    authenticated: Boolean,\n    authenticationMessage: String,\n    onAuthenticate: () -> Unit,\n    onLock: () -> Unit\n) {
+fun JarvisApp(
+    authenticated: Boolean,
+    authenticationMessage: String,
+    onAuthenticate: () -> Unit,
+    onLock: () -> Unit
+) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("jarvis_preferences", android.content.Context.MODE_PRIVATE) }
     var assistantName by remember { mutableStateOf(prefs.getString("assistant_name", "JARVIS") ?: "JARVIS") }
     var page by remember { mutableStateOf("Home") }
-    var locked by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Systems ready • Local assistant") }
     var message by remember { mutableStateOf("") }
     var webQuery by remember { mutableStateOf("") }
@@ -179,10 +183,11 @@ fun JarvisApp(\n    authenticated: Boolean,\n    authenticationMessage: String,\
                     Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
                         Column(Modifier.padding(20.dp)) {
                             Text("$assistantName LOCKED", color = Cyan, fontSize = 20.sp)
-                            Text("Personal features are paused. This prototype lock is not device authentication.",
-                                color = Muted)
+                            Text("Private features stay hidden until Android device authentication succeeds.", color = Muted)
+                            Spacer(Modifier.height(8.dp))
+                            Text(authenticationMessage, color = Muted, fontSize = 12.sp)
                             Spacer(Modifier.height(12.dp))
-                            Button(onClick = { locked = false; status = "Unlocked locally" }) { Text("Unlock prototype") }
+                            Button(onClick = onAuthenticate) { Text("Authenticate to unlock") }
                         }
                     }
                 } else {
