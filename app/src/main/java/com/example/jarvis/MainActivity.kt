@@ -3,6 +3,7 @@ package com.example.jarvis
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
@@ -56,6 +57,7 @@ fun JarvisApp() {
     var locked by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Systems ready • Local assistant") }
     var message by remember { mutableStateOf("") }
+    var webQuery by remember { mutableStateOf("") }
     var reply by remember { mutableStateOf("I am ready. Ask me for the time, date, or local help.") }
     var ttsReady by remember { mutableStateOf(false) }
     val tts = remember {
@@ -72,6 +74,7 @@ fun JarvisApp() {
         when (val route = toolRouter.route(input)) {
             is ToolRoute.Navigate -> {
                 page = route.destination
+                route.query?.let { webQuery = it }
                 status = "Approved local tool • ${route.toolId}"
                 return "Opening ${route.destination}."
             }
@@ -133,7 +136,7 @@ fun JarvisApp() {
                     }
                 } else {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        listOf("Home", "Assistant", "Notes", "Code", "Plugins", "Settings").forEach { item ->
+                        listOf("Home", "Assistant", "Notes", "Code", "Web Search", "Plugins", "Settings").forEach { item ->
                             FilterChip(selected = page == item, onClick = { page = item },
                                 label = { Text(item, fontSize = 11.sp) })
                         }
@@ -164,6 +167,19 @@ fun JarvisApp() {
                             )
                             "Notes" -> NotesScreen(prefs, onStatus = { status = it })
                             "Code" -> CodeLabScreen { status = it }
+                            "Web Search" -> WebSearchScreen(
+                                query = webQuery,
+                                onQueryChange = { webQuery = it },
+                                onSearch = { rawQuery ->
+                                    val cleanQuery = rawQuery.trim()
+                                    if (cleanQuery.isNotEmpty()) {
+                                        val searchUri = Uri.parse("https://www.google.com/search?q=${Uri.encode(cleanQuery)}")
+                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, searchUri)) }
+                                            .onSuccess { status = "Search opened in your browser • Query sent to Google" }
+                                            .onFailure { status = "Could not open a browser. Install or enable a browser and try again." }
+                                    }
+                                }
+                            )
                             "Plugins" -> PluginsScreen()
                             "Settings" -> SettingsScreen(assistantName) { newName ->
                                 assistantName = newName
@@ -268,6 +284,36 @@ private fun NotesScreen(prefs: android.content.SharedPreferences, onStatus: (Str
     }
 }
 
+
+
+@Composable
+private fun WebSearchScreen(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("WEB SEARCH", color = Cyan, fontSize = 20.sp)
+        Text("Search the internet using your phone's browser. JARVIS does not read browser pages or upload your notes automatically.",
+            color = Muted, fontSize = 12.sp)
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            label = { Text("What do you want to search?") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = false
+        )
+        Button(
+            onClick = { onSearch(query) },
+            enabled = query.isNotBlank(),
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Search the web") }
+        Text("Privacy: when you tap Search, your search words are sent to Google over HTTPS and opened in an external browser. Do not search for passwords or private personal information.",
+            color = Muted, fontSize = 11.sp)
+        Text("Voice shortcut: say “search web for …” to open this screen with your query filled in. You still choose when to send it.",
+            color = Muted, fontSize = 11.sp)
+    }
+}
 
 @Composable
 private fun PluginsScreen() {
