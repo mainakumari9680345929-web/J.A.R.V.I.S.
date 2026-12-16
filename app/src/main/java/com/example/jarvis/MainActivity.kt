@@ -85,7 +85,7 @@ fun JarvisApp() {
                 message = spoken
                 reply = respondTo(spoken)
                 status = "Voice command processed locally"
-                if (ttsReady) tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
+                if (ttsReady) tts.speak(reply, TextToSpeech.QUEUE_FLUSH, android.os.Bundle(), "jarvis_reply")
             }
         }
     }
