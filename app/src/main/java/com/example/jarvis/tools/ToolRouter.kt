@@ -38,7 +38,16 @@ class ToolRouter {
         val input = normalize(rawInput)
         if (input.isBlank()) return ToolRoute.NotMatched()
 
-        val searchPrefix = listOf("search web for ", "web search for ", "search for ").firstOrNull { input.startsWith(it) }\n        if (searchPrefix != null) {\n            val query = input.removePrefix(searchPrefix).trim()\n            if (query.isNotBlank()) return ToolRoute.Navigate("Web Search", "web_search", query)\n        }\n        if (input in listOf("web search", "open web search", "search the web")) {\n            return ToolRoute.Navigate("Web Search", "web_search")\n        }\n\n        val destinations = listOf(
+        val searchPrefix = listOf("search web for ", "web search for ", "search for ").firstOrNull { input.startsWith(it) }
+        if (searchPrefix != null) {
+            val query = input.removePrefix(searchPrefix).trim()
+            if (query.isNotBlank()) return ToolRoute.Navigate("Web Search", "web_search", query)
+        }
+        if (input in listOf("web search", "open web search", "search the web")) {
+            return ToolRoute.Navigate("Web Search", "web_search")
+        }
+
+        val destinations = listOf(
             Triple("open_notes", "Notes", listOf("open notes", "show notes", "go to notes", "my notes")),
             Triple("open_code_lab", "Code", listOf("open code", "open code lab", "code lab", "go to coding")),
             Triple("open_settings", "Settings", listOf("open settings", "assistant settings", "go to settings")),
