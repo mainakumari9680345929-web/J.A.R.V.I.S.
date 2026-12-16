@@ -521,18 +521,16 @@ private fun AiBrainScreen(
     cloudBrain: OpenAiCloudBrain,
     onStatus: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("jarvis_preferences", android.content.Context.MODE_PRIVATE) }
     var apiKeyDraft by remember { mutableStateOf("") }
-    var model by remember { mutableStateOf(OpenAiCloudBrain.DEFAULT_MODEL) }
+    var model by remember { mutableStateOf(prefs.getString("ai_model", OpenAiCloudBrain.DEFAULT_MODEL) ?: OpenAiCloudBrain.DEFAULT_MODEL) }
     var prompt by remember { mutableStateOf("") }
     var answer by remember { mutableStateOf("Cloud AI is optional. Configure your own API key, then confirm before each request.") }
     var configured by remember { mutableStateOf(cloudBrain.hasApiKey()) }
     var busy by remember { mutableStateOf(false) }
     var showConsent by remember { mutableStateOf(false) }
     var setupMessage by remember { mutableStateOf("") }
-    val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("jarvis_preferences", android.content.Context.MODE_PRIVATE) }
-    model = remember { mutableStateOf(prefs.getString("ai_model", OpenAiCloudBrain.DEFAULT_MODEL) ?: OpenAiCloudBrain.DEFAULT_MODEL) }.value
-
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("GENERATIVE AI BRAIN", color = Cyan, fontSize = 20.sp)
         Text("Real cloud AI through the OpenAI API. Your offline commands remain available separately.", color = Muted, fontSize = 12.sp)
