@@ -434,14 +434,14 @@ private fun HomeScreen(status: String) {
                 Spacer(Modifier.height(10.dp))
                 Text("LOCAL COMMANDS • AVAILABLE", color = Cyan, fontSize = 12.sp)
                 Text("VOICE INPUT • TAP TO START", color = Cyan, fontSize = 12.sp)
-                Text("CLOUD AI • NOT CONNECTED", color = Muted, fontSize = 12.sp)
+                Text("CLOUD AI • OPTIONAL OWNER SETUP", color = Muted, fontSize = 12.sp)
             }
         }
         listOf(
             "Voice and chat" to "Use typed commands or tap-to-start speech recognition with spoken replies.",
             "Private notes" to "Create and delete notes stored in this app's private preferences.",
-            "Coding assistant" to "Write and save code locally in Code Lab; execution is disabled.",
-            "Privacy-first" to "No cloud AI connection or automatic data upload is configured.",
+            "AI coding assistant" to "Generate, debug, explain and improve code with explicit cloud approval; execution is disabled.",
+            "Privacy-first" to "Cloud AI sends only the prompt or code you explicitly approve; no automatic file upload.",
             "Safe lock" to "Pauses this app only; it does not secure the phone or erase data."
         ).forEach { (title, detail) ->
             Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
