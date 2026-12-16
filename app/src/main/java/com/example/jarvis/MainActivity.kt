@@ -1,0 +1,705 @@
+package com.example.jarvis
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
+import androidx.fragment.app.FragmentActivity
+import androidx.biometric.BiometricPrompt
+import androidx.biometric.BiometricManager
+import androidx.core.content.ContextCompat
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.io.File
+import com.example.jarvis.brain.LocalBrain
+import com.example.jarvis.brain.OpenAiCloudBrain
+import com.example.jarvis.tools.ToolRouter
+import com.example.jarvis.tools.ToolRoute
+import java.util.Locale
+
+private val Navy = Color(0xFF071321)
+private val Panel = Color(0xFF10263A)
+private val Cyan = Color(0xFF42D9F5)
+private val Muted = Color(0xFFAAC1D2)
+
+class MainActivity : FragmentActivity() {
+    private var authenticated by mutableStateOf(false)
+    private var authenticationMessage by mutableStateOf("Authenticate with your phone's screen lock or biometric to open JARVIS.")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    authenticated = true
+                    authenticationMessage = "Owner authentication successful."
+                }
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    authenticated = false
+                    authenticationMessage = "Authentication not completed: $errString"
+                }
+                override fun onAuthenticationFailed() {
+                    authenticationMessage = "Authentication not recognized. Try again."
+                }
+            })
+        val promptInfo = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock JARVIS")
+            .setSubtitle("Verify with your device credential or strong biometric")
+            .setAllowedAuthenticators(
+                BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            )
+            .build()
+        setContent {
+            JarvisApp(
+                authenticated = authenticated,
+                authenticationMessage = authenticationMessage,
+                onAuthenticate = {
+                    val availability = BiometricManager.from(this).canAuthenticate(
+                        BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                    )
+                    if (availability == BiometricManager.BIOMETRIC_SUCCESS) {
+                        prompt.authenticate(promptInfo)
+                    } else {
+                        authenticationMessage = when (availability) {
+                            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ->
+                                "Set up a screen lock or enroll a strong biometric in Android Settings first."
+                            BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE ->
+                                "No supported biometric hardware. Use a configured device screen lock."
+                            else -> "Device authentication is unavailable. Check your Android screen-lock settings."
+                        }
+                    }
+                },
+                onLock = { authenticated = false }
+            )
+        }
+    }
+}
+
+@Composable
+fun JarvisApp(
+    authenticated: Boolean,
+    authenticationMessage: String,
+    onAuthenticate: () -> Unit,
+    onLock: () -> Unit
+) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("jarvis_preferences", android.content.Context.MODE_PRIVATE) }
+    var assistantName by remember { mutableStateOf(prefs.getString("assistant_name", "JARVIS") ?: "JARVIS") }
+    var page by remember { mutableStateOf("Home") }
+    var status by remember { mutableStateOf("Systems ready • Local assistant") }
+    var message by remember { mutableStateOf("") }
+    var webQuery by remember { mutableStateOf("") }
+    var reply by remember { mutableStateOf("I am ready. Ask me for the time, date, or local help.") }
+    var ttsReady by remember { mutableStateOf(false) }
+    val tts = remember {
+        TextToSpeech(context) { result -> ttsReady = result == TextToSpeech.SUCCESS }
+    }
+    DisposableEffect(tts) {
+        onDispose { tts.stop(); tts.shutdown() }
+    }
+
+    val brain = remember { LocalBrain() }
+    val toolRouter = remember { ToolRouter() }
+
+    fun respondTo(input: String): String {
+        when (val route = toolRouter.route(input)) {
+            is ToolRoute.Navigate -> {
+                page = route.destination
+                route.query?.let { webQuery = it }
+                status = "Approved local tool • ${route.toolId}"
+                return "Opening ${route.destination}."
+            }
+            is ToolRoute.NeedsConfirmation -> {
+                status = "Confirmation required • ${route.action}"
+                return route.message
+            }
+            is ToolRoute.NotMatched -> Unit
+        }
+        val result = brain.respond(input, assistantName)
+        status = "Offline brain • ${result.intent} • confidence ${(result.confidence * 100).toInt()}%"
+        return result.text
+    }
+
+    val speechResult = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+            if (spoken.isNotBlank()) {
+                message = spoken
+                reply = respondTo(spoken)
+                status = "Voice processed by offline brain"
+                if (ttsReady) tts.speak(reply, TextToSpeech.QUEUE_FLUSH, android.os.Bundle(), "jarvis_reply")
+            }
+        }
+    }
+    val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to $assistantName")
+            }
+            runCatching { speechResult.launch(intent) }
+                .onFailure { status = "Speech recognition service is unavailable on this device" }
+        } else status = "Microphone permission was not granted"
+    }
+
+    MaterialTheme(colorScheme = darkColorScheme(primary = Cyan, background = Navy, surface = Panel,
+        onBackground = Color.White, onSurface = Color.White)) {
+        Surface(Modifier.fillMaxSize(), color = Navy) {
+            Column(Modifier.fillMaxSize().padding(16.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column {
+                        Text(assistantName.uppercase(), color = Cyan, fontSize = 27.sp)
+                        Text("PERSONAL ASSISTANT • LOCAL MODE", color = Muted, fontSize = 10.sp)
+                    }
+                    Icon(Icons.Default.Security, contentDescription = "Security", tint = Cyan)
+                }
+                Spacer(Modifier.height(14.dp))
+                if (!authenticated) {
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                        Column(Modifier.padding(20.dp)) {
+                            Text("$assistantName LOCKED", color = Cyan, fontSize = 20.sp)
+                            Text("Private features stay hidden until Android device authentication succeeds.", color = Muted)
+                            Spacer(Modifier.height(8.dp))
+                            Text(authenticationMessage, color = Muted, fontSize = 12.sp)
+                            Spacer(Modifier.height(12.dp))
+                            Button(onClick = onAuthenticate) { Text("Authenticate to unlock") }
+                        }
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf("Home", "Assistant", "AI Brain", "Notes", "Code", "App Intelligence", "External AI", "Device Scan", "Media AI", "Web Search", "Plugins", "Settings").forEach { item ->
+                            FilterChip(selected = page == item, onClick = { page = item },
+                                label = { Text(item, fontSize = 11.sp) })
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        when (page) {
+                            "App Intelligence" -> AppIntelligenceScreen(onStatus = { status = it })
+                            "External AI" -> ExternalAiAppIntelligenceScreen(onStatus = { status = it })
+                            "Device Scan" -> DeviceScanScreen(onStatus = { status = it })
+                            "Media AI" -> MediaUnderstandingScreen(onStatus = { status = it })
+                            "AI Brain" -> AiBrainScreen(cloudBrain = remember { OpenAiCloudBrain(context) }, onStatus = { status = it })
+                            "Assistant" -> AssistantScreen(
+                                message, { message = it }, reply,
+                                onSend = {
+                                    reply = respondTo(message)
+                                    status = "Handled by offline brain • No cloud request"
+                                    if (ttsReady) tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
+                                },
+                                onSpeak = {
+                                    if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                                        android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to $assistantName")
+                                        }
+                                        runCatching { speechResult.launch(intent) }
+                                            .onFailure { status = "Speech recognition service unavailable" }
+                                    } else microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                                },
+                                onStopSpeaking = { tts.stop() }
+                            )
+                            "Notes" -> NotesScreen(prefs, onStatus = { status = it })
+                            "Code" -> CodeLabScreen { status = it }
+                            "Web Search" -> WebSearchScreen(
+                                query = webQuery,
+                                onQueryChange = { webQuery = it },
+                                onSearch = { rawQuery ->
+                                    val cleanQuery = rawQuery.trim()
+                                    if (cleanQuery.isNotEmpty()) {
+                                        val searchUri = Uri.parse("https://www.google.com/search?q=${Uri.encode(cleanQuery)}")
+                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, searchUri)) }
+                                            .onSuccess { status = "Search opened in your browser • Query sent to Google" }
+                                            .onFailure { status = "Could not open a browser. Install or enable a browser and try again." }
+                                    }
+                                }
+                            )
+                            "Plugins" -> PluginsScreen()
+                            "Settings" -> SettingsScreen(assistantName) { newName ->
+                                assistantName = newName
+                                prefs.edit().putString("assistant_name", newName).apply()
+                                status = "Assistant name updated"
+                            }
+                            else -> HomeScreen(status)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(status, color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { onLock(); brain.clearSessionMemory(); status = "JARVIS locked • session memory cleared" }) {
+                                Icon(Icons.Default.Lock, null, tint = Cyan)
+                                Text(" Lock", color = Cyan)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AssistantScreen(
+    message: String,
+    onMessageChange: (String) -> Unit,
+    reply: String,
+    onSend: () -> Unit,
+    onSpeak: () -> Unit,
+    onStopSpeaking: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("VOICE & CHAT", color = Cyan, fontSize = 20.sp)
+        Text("Basic commands run locally. Speech recognition may use the speech service configured on your phone.",
+            color = Muted, fontSize = 12.sp)
+        Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Column(Modifier.padding(14.dp)) {
+                Text("ASSISTANT", color = Cyan, fontSize = 11.sp)
+                Text(reply, color = Color.White)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onSpeak) { Text("Speak reply") }
+                    TextButton(onClick = onStopSpeaking) { Text("Stop") }
+                }
+            }
+        }
+        OutlinedTextField(value = message, onValueChange = onMessageChange,
+            label = { Text("Type a command") }, modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onSend, enabled = message.isNotBlank()) { Text("Send") }
+            OutlinedButton(onClick = onSpeak) {
+                Icon(Icons.Default.Mic, contentDescription = null)
+                Text(" Voice")
+            }
+        }
+        Text("Try: “What time is it?”, “What is today's date?”, or “Help”.",
+            color = Muted, fontSize = 12.sp)
+        Text("Privacy: voice recognition is started only when you tap Voice and grant microphone permission. The selected speech service may process audio under its own privacy policy.",
+            color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun NotesScreen(prefs: android.content.SharedPreferences, onStatus: (String) -> Unit) {
+    val notes = remember {
+        mutableStateListOf<String>().apply {
+            addAll(prefs.getStringSet("private_notes", emptySet())?.toList().orEmpty())
+        }
+    }
+    var draft by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("PRIVATE NOTES", color = Cyan, fontSize = 20.sp)
+        Text("Notes are stored in this app's private preferences on this device. They are not synced.",
+            color = Muted, fontSize = 12.sp)
+        OutlinedTextField(value = draft, onValueChange = { draft = it.take(500) },
+            label = { Text("Write a note") }, modifier = Modifier.fillMaxWidth())
+        Button(onClick = {
+            val note = draft.trim()
+            if (note.isNotEmpty()) {
+                notes.add(0, note)
+                prefs.edit().putStringSet("private_notes", notes.toSet()).apply()
+                draft = ""
+                onStatus("Note saved locally")
+            }
+        }, enabled = draft.isNotBlank()) { Text("Save note") }
+        if (notes.isEmpty()) Text("No saved notes yet.", color = Muted)
+        notes.forEachIndexed { index, note ->
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(note, color = Color.White, modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        notes.removeAt(index)
+                        prefs.edit().putStringSet("private_notes", notes.toSet()).apply()
+                        onStatus("Note deleted")
+                    }) { Text("Delete") }
+                }
+            }
+        }
+    }
+}
+
+
+
+@Composable
+private fun WebSearchScreen(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("WEB SEARCH", color = Cyan, fontSize = 20.sp)
+        Text("Search the internet using your phone's browser. JARVIS does not read browser pages or upload your notes automatically.",
+            color = Muted, fontSize = 12.sp)
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            label = { Text("What do you want to search?") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = false
+        )
+        Button(
+            onClick = { onSearch(query) },
+            enabled = query.isNotBlank(),
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Search the web") }
+        Text("Privacy: when you tap Search, your search words are sent to Google over HTTPS and opened in an external browser. Do not search for passwords or private personal information.",
+            color = Muted, fontSize = 11.sp)
+        Text("Voice shortcut: say “search web for …” to open this screen with your query filled in. You still choose when to send it.",
+            color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun PluginsScreen() {
+    val plugins = listOf(
+        Triple("Offline Brain", "Built-in • Basic intent recognition and offline replies.", "ACTIVE"),
+        Triple("Tool Router", "Built-in • Approved navigation commands inside JARVIS.", "ACTIVE"),
+        Triple("Voice Input & Speech", "Built-in • Tap-to-start speech recognition and spoken replies.", "ACTIVE"),
+        Triple("Web Search", "Built-in • Opens your query in the phone browser after you tap Search.", "ACTIVE"),
+        Triple("Advanced AI Provider", "Future integration • No cloud API or model is configured.", "NOT CONNECTED"),
+        Triple("Photo Understanding", "Future integration • Image analysis is not available yet.", "NOT CONNECTED"),
+        Triple("Video Tools", "Future integration • Video analysis/editing is not available yet.", "NOT CONNECTED")
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("PLUGIN CENTER", color = Cyan, fontSize = 20.sp)
+        Text("View built-in modules and planned integrations. Web Search hands off to your chosen browser; other external integrations are not connected.",
+            color = Muted, fontSize = 12.sp)
+        plugins.forEach { (name, detail, state) ->
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.fillMaxWidth().padding(13.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(name, color = Color.White, modifier = Modifier.weight(1f))
+                        Text(state, color = if (state == "ACTIVE") Cyan else Muted, fontSize = 10.sp)
+                    }
+                    Text(detail, color = Muted, fontSize = 12.sp)
+                }
+            }
+        }
+        Text("Safety: this screen does not download plugin code or connect accounts. Web searches leave JARVIS only after you tap Search and are sent to Google in your browser. Future plugins must request approval before sensitive access.",
+            color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun SettingsScreen(currentName: String, onSaveName: (String) -> Unit) {
+    var draftName by remember(currentName) { mutableStateOf(currentName) }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("ASSISTANT SETTINGS", color = Cyan, fontSize = 20.sp)
+        Text("Change the display name. This setting is stored locally on this device.",
+            color = Muted, fontSize = 13.sp)
+        OutlinedTextField(value = draftName, onValueChange = { draftName = it.take(32) },
+            label = { Text("Assistant name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Button(onClick = {
+            val clean = draftName.trim()
+            if (clean.isNotBlank()) onSaveName(clean)
+        }, enabled = draftName.trim().isNotBlank()) { Text("Save assistant name") }
+        Text("Wake-word detection is not included. Voice starts only after you tap the microphone.",
+            color = Muted, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun HomeScreen(status: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Column(Modifier.padding(18.dp)) {
+                Text("Good day.", color = Color.White, fontSize = 22.sp)
+                Text("Your private, on-device workspace is ready.", color = Muted)
+                Spacer(Modifier.height(10.dp))
+                Text("LOCAL COMMANDS • AVAILABLE", color = Cyan, fontSize = 12.sp)
+                Text("VOICE INPUT • TAP TO START", color = Cyan, fontSize = 12.sp)
+                Text("CLOUD AI • OPTIONAL OWNER SETUP", color = Muted, fontSize = 12.sp)
+            }
+        }
+        listOf(
+            "Voice and chat" to "Use typed commands or tap-to-start speech recognition with spoken replies.",
+            "Private notes" to "Create and delete notes stored in this app's private preferences.",
+            "AI coding assistant" to "Generate, debug, explain and improve code with explicit cloud approval; execution is disabled.",
+            "Privacy-first" to "Cloud AI sends only the prompt or code you explicitly approve; no automatic file upload.",
+            "Safe lock" to "Pauses this app only; it does not secure the phone or erase data."
+        ).forEach { (title, detail) ->
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.padding(13.dp)) {
+                    Text(title, color = Cyan)
+                    Text(detail, color = Muted, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CodeLabScreen(onStatus: (String) -> Unit) {
+    val context = LocalContext.current
+    var language by remember { mutableStateOf("Kotlin") }
+    var filename by remember { mutableStateOf("MyCode.kt") }
+    var code by remember { mutableStateOf("fun main() {\n    println(\"Hello from JARVIS\")\n}") }
+    var note by remember { mutableStateOf("Your code stays on this device.") }
+    val cloudBrain = remember { OpenAiCloudBrain(context) }
+    var aiTask by remember { mutableStateOf("Debug") }
+    var aiInstruction by remember { mutableStateOf("") }
+    var aiResult by remember { mutableStateOf("") }
+    var aiBusy by remember { mutableStateOf(false) }
+    var showCodeConsent by remember { mutableStateOf(false) }
+    val languages = listOf("Kotlin", "Python", "Java", "JavaScript", "C++", "HTML", "CSS")
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("CODE LAB", color = Cyan, fontSize = 20.sp)
+        Text("Write and save code locally, or use optional cloud AI to generate, debug, explain and improve code.",
+            color = Muted, fontSize = 12.sp)
+        OutlinedTextField(value = filename, onValueChange = { filename = it },
+            label = { Text("File name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        languages.chunked(4).forEach { group ->
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                group.forEach { lang ->
+                    FilterChip(selected = language == lang, onClick = {
+                        language = lang
+                        filename = when (lang) {
+                            "Python" -> "main.py"; "Java" -> "Main.java"; "JavaScript" -> "main.js"
+                            "C++" -> "main.cpp"; "HTML" -> "index.html"; "CSS" -> "style.css"
+                            else -> "MyCode.kt"
+                        }
+                    }, label = { Text(lang, fontSize = 11.sp) })
+                }
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF06101B))) {
+            BasicTextField(value = code, onValueChange = { code = it },
+                modifier = Modifier.fillMaxWidth().height(260.dp).padding(12.dp)
+                    .verticalScroll(rememberScrollState()),
+                textStyle = TextStyle(color = Color(0xFFD8F4FF), fontFamily = FontFamily.Monospace, fontSize = 13.sp))
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("AI CODING ASSISTANT", color = Cyan, fontSize = 15.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf("Generate", "Debug", "Explain", "Improve").forEach { task ->
+                        FilterChip(
+                            selected = aiTask == task,
+                            onClick = { aiTask = task },
+                            label = { Text(task, fontSize = 11.sp) }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = aiInstruction,
+                    onValueChange = { aiInstruction = it },
+                    label = { Text(if (aiTask == "Generate") "Describe what you want to build" else "Extra details or error message (optional)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2
+                )
+                Button(
+                    onClick = { showCodeConsent = true },
+                    enabled = cloudBrain.hasApiKey() && !aiBusy &&
+                        (aiTask == "Generate" && aiInstruction.isNotBlank() || code.isNotBlank()),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (aiBusy) "AI is working…" else "$aiTask with AI — review & approve") }
+                if (!cloudBrain.hasApiKey()) {
+                    Text("Connect an API key in AI Brain first. No code is sent until you approve a request.", color = Muted, fontSize = 11.sp)
+                }
+                if (aiResult.isNotBlank()) {
+                    Text("AI RESULT", color = Cyan, fontSize = 12.sp)
+                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF06101B))) {
+                        Text(aiResult, color = Color.White, modifier = Modifier.fillMaxWidth().padding(10.dp))
+                    }
+                    val suggestedCode = Regex("(?s)\u0060\u0060\u0060[\\w+#.-]*\\s*([\\s\\S]*?)\u0060\u0060\u0060")
+                        .find(aiResult)?.groupValues?.getOrNull(1)?.trim()
+                    if (!suggestedCode.isNullOrBlank()) {
+                        OutlinedButton(onClick = {
+                            code = suggestedCode
+                            note = "AI suggestion inserted. Review it before saving or using it."
+                            onStatus("AI code suggestion inserted for review")
+                        }) { Text("Insert suggested code into editor") }
+                    }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                val safeName = filename.substringAfterLast('/').substringAfterLast('\\')
+                    .filter { it.isLetterOrDigit() || it == '.' || it == '_' || it == '-' }
+                    .take(64).ifBlank { "code.txt" }
+                File(context.filesDir, safeName).writeText(code)
+                note = "Saved locally as $safeName"
+                onStatus(note)
+            }) { Icon(Icons.Default.Save, null); Text(" Save locally") }
+            OutlinedButton(onClick = {
+                code = when (language) {
+                    "Python" -> "def main():\n    print('Hello from JARVIS')\n\nif __name__ == '__main__':\n    main()"
+                    "Java" -> "public class Main {\n    public static void main(String[] args) {\n        System.out.println(\"Hello from JARVIS\");\n    }\n}"
+                    "JavaScript" -> "function main() {\n  console.log('Hello from JARVIS');\n}\nmain();"
+                    "C++" -> "#include <iostream>\nint main() {\n    std::cout << \"Hello from JARVIS\\n\";\n    return 0;\n}"
+                    "HTML" -> "<!doctype html>\n<html>\n<head><title>My page</title></head>\n<body><h1>Hello from JARVIS</h1></body>\n</html>"
+                    "CSS" -> "body {\n  font-family: sans-serif;\n}\n"
+                    else -> "fun main() {\n    println(\"Hello from JARVIS\")\n}"
+                }
+                note = "Inserted a starter template."
+            }) { Text("Starter template") }
+        }
+        Text(note, color = Muted, fontSize = 12.sp)
+        Text("Safety: JARVIS does not execute generated code. Review suggestions carefully before saving or running them elsewhere.", color = Muted, fontSize = 11.sp)
+    }
+    if (showCodeConsent) {
+        val taskPrompt = when (aiTask) {
+            "Generate" -> "Write a complete $language solution for this request: ${aiInstruction.trim()}. Return the complete source code in a fenced code block, then briefly explain it."
+            "Debug" -> "Debug this $language code. Identify likely errors, explain why they occur, and provide a corrected complete version in a fenced code block. Extra error details: ${aiInstruction.trim()}\n\nCode:\n$code"
+            "Explain" -> "Explain this $language code clearly, step by step. Do not execute it.\n\nCode:\n$code\n\nExtra focus: ${aiInstruction.trim()}"
+            else -> "Review and improve this $language code for correctness, readability and maintainability. Explain changes and provide the improved complete code in a fenced code block. Extra requirements: ${aiInstruction.trim()}\n\nCode:\n$code"
+        }
+        AlertDialog(
+            onDismissRequest = { showCodeConsent = false },
+            title = { Text("Send code to cloud AI?") },
+            text = { Text("This will send your current editor code and the instruction shown in this request to OpenAI. Do not include passwords, API keys, private tokens or personal data. Continue?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showCodeConsent = false
+                    aiBusy = true
+                    Thread {
+                        val result = runCatching { cloudBrain.generate(taskPrompt, OpenAiCloudBrain.DEFAULT_MODEL) }
+                        Handler(Looper.getMainLooper()).post {
+                            aiResult = result.getOrElse { "AI coding request failed: ${it.message ?: "Unknown error"}" }
+                            aiBusy = false
+                            onStatus(if (result.isSuccess) "AI coding result ready for review" else "AI coding request failed")
+                        }
+                    }.start()
+                }) { Text("Send and continue") }
+            },
+            dismissButton = { TextButton(onClick = { showCodeConsent = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+
+@Composable
+private fun AiBrainScreen(
+    cloudBrain: OpenAiCloudBrain,
+    onStatus: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("jarvis_preferences", android.content.Context.MODE_PRIVATE) }
+    var apiKeyDraft by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf(prefs.getString("ai_model", OpenAiCloudBrain.DEFAULT_MODEL) ?: OpenAiCloudBrain.DEFAULT_MODEL) }
+    var prompt by remember { mutableStateOf("") }
+    var answer by remember { mutableStateOf("Cloud AI is optional. Configure your own API key, then confirm before each request.") }
+    var configured by remember { mutableStateOf(cloudBrain.hasApiKey()) }
+    var busy by remember { mutableStateOf(false) }
+    var showConsent by remember { mutableStateOf(false) }
+    var setupMessage by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("GENERATIVE AI BRAIN", color = Cyan, fontSize = 20.sp)
+        Text("Real cloud AI through the OpenAI API. Your offline commands remain available separately.", color = Muted, fontSize = 12.sp)
+        Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (configured) "API KEY SAVED ENCRYPTED ON THIS DEVICE" else "CONNECT YOUR AI PROVIDER", color = Cyan, fontSize = 11.sp)
+                Text("Create your API key through the provider's official account page. Never paste it into GitHub, a chat, or a public file.", color = Muted, fontSize = 11.sp)
+                OutlinedTextField(
+                    value = apiKeyDraft,
+                    onValueChange = { apiKeyDraft = it },
+                    label = { Text("API key (hidden)") },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = model,
+                    onValueChange = { model = it; prefs.edit().putString("ai_model", it).apply() },
+                    label = { Text("Model ID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        runCatching { cloudBrain.saveApiKey(apiKeyDraft.trim()) }
+                            .onSuccess {
+                                apiKeyDraft = ""
+                                configured = true
+                                setupMessage = "API key encrypted and saved on this device."
+                                onStatus("Cloud AI key saved securely")
+                            }
+                            .onFailure { setupMessage = it.message ?: "Could not save API key." }
+                    }, enabled = apiKeyDraft.isNotBlank()) { Text("Save key") }
+                    OutlinedButton(onClick = {
+                        cloudBrain.clearApiKey()
+                        configured = false
+                        apiKeyDraft = ""
+                        setupMessage = "Saved API key removed."
+                        onStatus("Cloud AI key removed")
+                    }, enabled = configured) { Text("Remove key") }
+                }
+                if (setupMessage.isNotBlank()) Text(setupMessage, color = Muted, fontSize = 11.sp)
+            }
+        }
+        Text("CHAT WITH AI", color = Cyan, fontSize = 15.sp)
+        Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Text(answer, color = Color.White, modifier = Modifier.fillMaxWidth().padding(14.dp))
+        }
+        OutlinedTextField(
+            value = prompt,
+            onValueChange = { prompt = it },
+            label = { Text("Ask JARVIS AI") },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 3
+        )
+        Button(
+            onClick = { showConsent = true },
+            enabled = configured && prompt.isNotBlank() && !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (busy) "Thinking…" else "Ask AI (confirm first)") }
+        Text("Privacy: only the text in this box is sent when you confirm. Notes, code files, microphone audio, and other app data are not attached automatically. The AI provider receives the prompt and may process it under its own terms.", color = Muted, fontSize = 11.sp)
+        Text("Network use may incur provider charges. Check pricing with a parent/guardian before enabling paid API usage.", color = Muted, fontSize = 11.sp)
+    }
+
+    if (showConsent) {
+        AlertDialog(
+            onDismissRequest = { showConsent = false },
+            title = { Text("Send this message to cloud AI?") },
+            text = { Text("Your typed message will be sent over the internet to OpenAI using the API key saved on this device. Do not include passwords, private notes, or sensitive personal information. Continue?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showConsent = false
+                    busy = true
+                    val question = prompt.trim()
+                    val selectedModel = model.trim().ifBlank { OpenAiCloudBrain.DEFAULT_MODEL }
+                    Thread {
+                        val result = runCatching { cloudBrain.generate(question, selectedModel) }
+                        Handler(Looper.getMainLooper()).post {
+                            answer = result.getOrElse { "AI request failed: ${it.message ?: "Unknown error"}" }
+                            busy = false
+                            onStatus(if (result.isSuccess) "Generative AI response received" else "Generative AI request failed")
+                        }
+                    }.start()
+                }) { Text("Send message") }
+            },
+            dismissButton = { TextButton(onClick = { showConsent = false }) { Text("Cancel") } }
+        )
+    }
+}

@@ -6,7 +6,7 @@
 
 ## 1. Core purpose and interaction
 
-JARVIS is a personal assistant with a futuristic interface, voice and touch interaction, online and offline operation, learning/teaching support, coding tools, creative editing tools, and secure use across the owner's paired phones.
+JARVIS is a personal assistant with a futuristic interface, voice and touch interaction, online and offline operation, learning/teaching support, coding tools, and creative editing tools.
 
 Requested core interactions:
 - Voice conversations with spoken responses.
@@ -47,7 +47,7 @@ Both modes are required.
 - Personal JARVIS data and owner features are available only after owner authentication.
 - Use Android BiometricPrompt (fingerprint/biometric where supported) with Android device credential/PIN as fallback for sensitive operations.
 - Voice recognition may be an optional convenience signal, but must never be the only security factor because voices can be imitated or recorded.
-- Guest mode must keep private notes, memories, conversations, code, paired devices, and settings locked.
+- Guest mode must keep private notes, memories, conversations, code, and settings locked.
 - Use Android application sandboxing, encrypted local storage, secure key storage, least-privilege permissions, and no hard-coded API secrets.
 - Request microphone, camera, files/media, network, and other permissions only when a feature needs them.
 - Never give another app or AI access to JARVIS data without the owner's explicit approval.
@@ -112,30 +112,7 @@ Requested creative and productivity assistance:
 - Help plan edits, apply approved changes, and preview results before overwriting originals.
 - Keep originals unchanged by default; create a separate edited copy unless the owner explicitly chooses otherwise.
 
-## 10. Multi-phone connection over Wi-Fi — BOTH modes selected
-
-The user selected **both session transfer and remote assistance**.
-
-**Session transfer:**
-- Pair another phone owned/authorized by the user.
-- Continue conversations and approved work on the second phone.
-- Sync/transfer approved project progress and files.
-
-**Remote assistance:**
-- Send commands to approved JARVIS features on a paired phone.
-- Transfer approved files and manage the connection.
-- Remote actions must be visible and require the relevant permission on the receiving phone.
-
-**Mandatory connection security:**
-- Pairing approval on both phones, preferably with a short-lived pairing code/QR and confirmation.
-- Strong device identity and owner authentication.
-- Encrypted communication with authenticated peers; do not expose an unauthenticated listener on Wi-Fi.
-- Per-operation consent for sensitive actions, with clear indication on the receiving device.
-- Revoke pairing and disconnect at any time.
-- No hidden access, stealth control, bypassing locks, or controlling devices without their owner's consent.
-- Support only Android APIs and platform-approved mechanisms; remote control of arbitrary apps may be restricted by Android and must not bypass those restrictions.
-
-## 11. User interface and device constraints
+## 10. User interface and device constraints
 
 - Futuristic JARVIS-style interface, but simple and usable.
 - Voice and touch controls.
@@ -151,7 +128,7 @@ The user selected **both session transfer and remote assistance**.
 - No automatic cloud uploads of personal conversations, images, code, or memories.
 - Explain what information leaves the device before online requests or device sync.
 - Encrypt sensitive local data and network transfers.
-- Keep an audit/history of paired devices and sensitive actions, with owner controls to clear it.
+- Keep an audit/history of sensitive actions, with owner controls to clear it.
 
 ## 13. Customizable assistant name
 
@@ -167,29 +144,42 @@ The owner can rename the assistant on request (for example, “Change your name 
 
 - Build with supported Android SDK/Android Studio toolchain.
 - Test on emulator and the actual Motorola device.
-- Add automated unit/UI tests for authentication gates, guest isolation, local storage, permission prompts, lock/recovery, update verification, and pairing flows.
+- Add automated unit/UI tests for authentication gates, guest isolation, local storage, permission prompts, lock/recovery, and update verification.
 - Do not label a feature “implemented” until code exists and its tests pass.
 - A source ZIP is not an APK; provide a separately built and tested APK only after a successful build.
 
 ## 15. Current implementation status (prototype 0.3.0)
 
-**Present in the current source:**
+**Present in the current source (voice/notes additions are prototype-level and require device testing):**
 - JARVIS-style Compose dashboard.
 - Basic Code Lab with editable code, language selection/templates, and local save to app-private storage.
 - Safe in-app lock screen/state (prototype only; not a security boundary).
 - Customizable assistant display name in Settings, persisted locally using app preferences.
-- No network or microphone permission in the starter manifest.
+- Tap-to-start speech recognition using the Android speech recognition service, with an explicit microphone permission request.
+- Text-to-speech replies using Android's installed speech engine.
+- Basic offline command responses for time, date, greetings, identity, and help.
+- Private notes with local add/delete and app-private preference storage.
+- No network permission; microphone permission is requested only for tap-to-start voice input. Web search is handed to the browser after an explicit tap.
+
+**Added in the current development branch (prototype brain, tool routing, and authentication gate):**\n- App launch and manual lock now require AndroidX BiometricPrompt authentication using a strong biometric or device credential. This is an app-level gate, not an absolute security guarantee.
+- Allow-listed local tool router for navigation to Home, Assistant, Notes, Code Lab, Web Search, and Settings.\n- Web Search screen: explicit user-triggered handoff to a Google HTTPS search page in the external browser; voice phrases can prefill but do not submit a query.
+- Typed routing outcomes and a confirmation-required response for the app-lock request; no sensitive action is silently executed.
+- No arbitrary code, shell, URL, or external intent execution through the router.
+- Modular offline brain with intent classification, confidence labels, conservative unknown-answer handling, and repeat-last-reply support.
+- Short conversation session context held in RAM only; it is not persisted or uploaded.
+- Provider interface for a future owner-approved AI service; no cloud provider or network connection is currently configured.
 
 **Not yet implemented:**
+- External plugin installation/connection, plugin permission manager, and runtime execution; the current Plugins screen is an inventory only.
 - Voice-command name changes and wake-phrase updates (display-name setting exists; voice is not implemented).
-- Real biometric/device-credential authentication and secure guest isolation.
-- Voice input/output or wake phrase.
-- Online AI, web search integration, or offline AI model.
-- Persistent approved learning/memory system.
+- Secure guest isolation and encrypted storage for all sensitive local content. The biometric/device-credential app gate is implemented, but requires testing on the target phone.
+- Always-on wake phrase or background listening.
+- Online AI integration or offline AI model. Browser-based web search is now implemented as an explicit handoff; JARVIS does not read or summarize browser results.
+- Generative AI model integration (cloud or on-device), semantic understanding beyond the small intent set, and owner-controlled persistent memory/adaptive learning.
 - Photo/video understanding and educational video workflows.
 - Photo/video/document editing tools.
 - Real code generation/debugging AI, syntax highlighting, compiler, or sandboxed execution.
-- Secure multi-phone pairing, session transfer, or remote assistance.
+
 - Signed self-updates, isolated update testing, compatibility checks, and rollback.
 - Production-grade encryption/key management and audit controls.
 

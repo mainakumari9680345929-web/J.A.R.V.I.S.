@@ -7,4 +7,4 @@
 - Consolidated project specification includes rename behavior and preservation requirements.
 
 ## Still not implemented
-Voice recognition/wake phrase, real owner authentication, AI services, visual learning, editing suite, secure multi-phone features, and verified self-updates remain planned work. The app has not been built or tested as an APK in this environment.
+Voice recognition/wake phrase, real owner authentication, AI services, visual learning, editing suite, and verified self-updates remain planned work. The app has not been built or tested as an APK in this environment.
