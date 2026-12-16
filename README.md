@@ -12,7 +12,7 @@ A privacy-first Android assistant prototype built with Kotlin and Jetpack Compos
 - Non-destructive in-app lock screen.
 - Microphone permission is requested only when the user taps the voice control; no always-on listening.
 - No multi-device pairing or remote-control functionality.
-- GitHub Actions build check for the debug APK.
+- User-triggered web search screen that hands queries to the phone browser; no in-app page scraping or background search.\n- GitHub Actions build check for the debug APK.
 
 ## Build requirements
 - JDK 17
@@ -54,4 +54,4 @@ The Assistant can route a small allow-listed set of navigation requests:
 
 ## Plugin Center
 
-The app now includes a **Plugins** screen in the main navigation. It lists the built-in Offline Brain, Tool Router, and Voice modules, and clearly marks planned integrations (Web Search, Advanced AI, Photo Understanding, and Video Tools) as not connected. This first version is an inventory only: it does not download plugin code, connect accounts, request extra permissions, or imply that future integrations are already available.
+The app includes a **Plugins** screen and a **Web Search** screen. Web Search opens the user-entered query in the phone browser only after the user taps Search; voice commands such as “search web for …” fill the query but do not submit it automatically. The app does not scrape browser pages, upload notes, or request network permission for this browser handoff. Advanced AI, Photo Understanding, and Video Tools remain not connected.
