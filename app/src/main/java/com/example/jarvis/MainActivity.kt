@@ -5,6 +5,8 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import androidx.fragment.app.FragmentActivity
@@ -35,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
 import com.example.jarvis.brain.LocalBrain
+import com.example.jarvis.brain.OpenAiCloudBrain
 import com.example.jarvis.tools.ToolRouter
 import com.example.jarvis.tools.ToolRoute
 import java.util.Locale
@@ -192,7 +195,7 @@ fun JarvisApp(
                     }
                 } else {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        listOf("Home", "Assistant", "Notes", "Code", "Web Search", "Plugins", "Settings").forEach { item ->
+                        listOf("Home", "Assistant", "AI Brain", "Notes", "Code", "Web Search", "Plugins", "Settings").forEach { item ->
                             FilterChip(selected = page == item, onClick = { page = item },
                                 label = { Text(item, fontSize = 11.sp) })
                         }
@@ -200,6 +203,7 @@ fun JarvisApp(
                     Spacer(Modifier.height(12.dp))
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
                         when (page) {
+                            "AI Brain" -> AiBrainScreen(cloudBrain = remember { OpenAiCloudBrain(context) }, onStatus = { status = it })
                             "Assistant" -> AssistantScreen(
                                 message, { message = it }, reply,
                                 onSend = {
@@ -508,5 +512,113 @@ private fun CodeLabScreen(onStatus: (String) -> Unit) {
         }
         Text(note, color = Muted, fontSize = 12.sp)
         Text("Safety: this editor does not execute code.", color = Muted, fontSize = 11.sp)
+    }
+}
+
+
+@Composable
+private fun AiBrainScreen(
+    cloudBrain: OpenAiCloudBrain,
+    onStatus: (String) -> Unit
+) {
+    var apiKeyDraft by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf(OpenAiCloudBrain.DEFAULT_MODEL) }
+    var prompt by remember { mutableStateOf("") }
+    var answer by remember { mutableStateOf("Cloud AI is optional. Configure your own API key, then confirm before each request.") }
+    var configured by remember { mutableStateOf(cloudBrain.hasApiKey()) }
+    var busy by remember { mutableStateOf(false) }
+    var showConsent by remember { mutableStateOf(false) }
+    var setupMessage by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("jarvis_preferences", android.content.Context.MODE_PRIVATE) }
+    model = remember { mutableStateOf(prefs.getString("ai_model", OpenAiCloudBrain.DEFAULT_MODEL) ?: OpenAiCloudBrain.DEFAULT_MODEL) }.value
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("GENERATIVE AI BRAIN", color = Cyan, fontSize = 20.sp)
+        Text("Real cloud AI through the OpenAI API. Your offline commands remain available separately.", color = Muted, fontSize = 12.sp)
+        Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (configured) "API KEY SAVED ENCRYPTED ON THIS DEVICE" else "CONNECT YOUR AI PROVIDER", color = Cyan, fontSize = 11.sp)
+                Text("Create your API key through the provider's official account page. Never paste it into GitHub, a chat, or a public file.", color = Muted, fontSize = 11.sp)
+                OutlinedTextField(
+                    value = apiKeyDraft,
+                    onValueChange = { apiKeyDraft = it },
+                    label = { Text("API key (hidden)") },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = model,
+                    onValueChange = { model = it; prefs.edit().putString("ai_model", it).apply() },
+                    label = { Text("Model ID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        runCatching { cloudBrain.saveApiKey(apiKeyDraft.trim()) }
+                            .onSuccess {
+                                apiKeyDraft = ""
+                                configured = true
+                                setupMessage = "API key encrypted and saved on this device."
+                                onStatus("Cloud AI key saved securely")
+                            }
+                            .onFailure { setupMessage = it.message ?: "Could not save API key." }
+                    }, enabled = apiKeyDraft.isNotBlank()) { Text("Save key") }
+                    OutlinedButton(onClick = {
+                        cloudBrain.clearApiKey()
+                        configured = false
+                        apiKeyDraft = ""
+                        setupMessage = "Saved API key removed."
+                        onStatus("Cloud AI key removed")
+                    }, enabled = configured) { Text("Remove key") }
+                }
+                if (setupMessage.isNotBlank()) Text(setupMessage, color = Muted, fontSize = 11.sp)
+            }
+        }
+        Text("CHAT WITH AI", color = Cyan, fontSize = 15.sp)
+        Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Text(answer, color = Color.White, modifier = Modifier.fillMaxWidth().padding(14.dp))
+        }
+        OutlinedTextField(
+            value = prompt,
+            onValueChange = { prompt = it },
+            label = { Text("Ask JARVIS AI") },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 3
+        )
+        Button(
+            onClick = { showConsent = true },
+            enabled = configured && prompt.isNotBlank() && !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (busy) "Thinking…" else "Ask AI (confirm first)") }
+        Text("Privacy: only the text in this box is sent when you confirm. Notes, code files, microphone audio, and other app data are not attached automatically. The AI provider receives the prompt and may process it under its own terms.", color = Muted, fontSize = 11.sp)
+        Text("Network use may incur provider charges. Check pricing with a parent/guardian before enabling paid API usage.", color = Muted, fontSize = 11.sp)
+    }
+
+    if (showConsent) {
+        AlertDialog(
+            onDismissRequest = { showConsent = false },
+            title = { Text("Send this message to cloud AI?") },
+            text = { Text("Your typed message will be sent over the internet to OpenAI using the API key saved on this device. Do not include passwords, private notes, or sensitive personal information. Continue?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showConsent = false
+                    busy = true
+                    val question = prompt.trim()
+                    val selectedModel = model.trim().ifBlank { OpenAiCloudBrain.DEFAULT_MODEL }
+                    Thread {
+                        val result = runCatching { cloudBrain.generate(question, selectedModel) }
+                        Handler(Looper.getMainLooper()).post {
+                            answer = result.getOrElse { "AI request failed: ${it.message ?: "Unknown error"}" }
+                            busy = false
+                            onStatus(if (result.isSuccess) "Generative AI response received" else "Generative AI request failed")
+                        }
+                    }.start()
+                }) { Text("Send message") }
+            },
+            dismissButton = { TextButton(onClick = { showConsent = false }) { Text("Cancel") } }
+        )
     }
 }
