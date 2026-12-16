@@ -41,3 +41,12 @@ The Assistant screen now routes messages through a modular local brain:
 - Short session context held in RAM only; it is discarded when the app process ends.
 - An `AiProvider` interface is defined for a future explicitly enabled AI service, but no provider, network request, or API key is configured.
 - The current brain is deterministic offline logic, not a generative model or human-like consciousness.
+
+
+## Safe local tool router
+
+The Assistant can route a small allow-listed set of navigation requests:
+- "Open notes", "open code lab", "open settings", "open assistant", and "go home".
+- The router returns typed outcomes (navigation, confirmation-required, or no match).
+- The "lock app" voice/text request does not lock automatically; the user must tap the visible Lock control.
+- The router does not execute arbitrary code, shell commands, URLs, or external Android intents.
