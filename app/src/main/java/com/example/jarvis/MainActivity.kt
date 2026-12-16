@@ -203,7 +203,8 @@ fun JarvisApp(
                     Spacer(Modifier.height(12.dp))
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
                         when (page) {
-                            "App Intelligence" -> AppIntelligenceScreen(onStatus = { status = it })\n                            "External AI" -> ExternalAiAppIntelligenceScreen(onStatus = { status = it })
+                            "App Intelligence" -> AppIntelligenceScreen(onStatus = { status = it })
+                            "External AI" -> ExternalAiAppIntelligenceScreen(onStatus = { status = it })
                             "Device Scan" -> DeviceScanScreen(onStatus = { status = it })
                             "Media AI" -> MediaUnderstandingScreen(onStatus = { status = it })
                             "AI Brain" -> AiBrainScreen(cloudBrain = remember { OpenAiCloudBrain(context) }, onStatus = { status = it })
