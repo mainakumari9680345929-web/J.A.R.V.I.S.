@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -131,8 +132,8 @@ fun JarvisApp() {
                         }
                     }
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        listOf("Home", "Assistant", "Notes", "Code", "Settings").forEach { item ->
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf("Home", "Assistant", "Notes", "Code", "Plugins", "Settings").forEach { item ->
                             FilterChip(selected = page == item, onClick = { page = item },
                                 label = { Text(item, fontSize = 11.sp) })
                         }
@@ -163,6 +164,7 @@ fun JarvisApp() {
                             )
                             "Notes" -> NotesScreen(prefs, onStatus = { status = it })
                             "Code" -> CodeLabScreen { status = it }
+                            "Plugins" -> PluginsScreen()
                             "Settings" -> SettingsScreen(assistantName) { newName ->
                                 assistantName = newName
                                 prefs.edit().putString("assistant_name", newName).apply()
@@ -263,6 +265,38 @@ private fun NotesScreen(prefs: android.content.SharedPreferences, onStatus: (Str
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun PluginsScreen() {
+    val plugins = listOf(
+        Triple("Offline Brain", "Built-in • Basic intent recognition and offline replies.", "ACTIVE"),
+        Triple("Tool Router", "Built-in • Approved navigation commands inside JARVIS.", "ACTIVE"),
+        Triple("Voice Input & Speech", "Built-in • Tap-to-start speech recognition and spoken replies.", "ACTIVE"),
+        Triple("Web Search", "Future integration • No search provider is connected.", "NOT CONNECTED"),
+        Triple("Advanced AI Provider", "Future integration • No cloud API or model is configured.", "NOT CONNECTED"),
+        Triple("Photo Understanding", "Future integration • Image analysis is not available yet.", "NOT CONNECTED"),
+        Triple("Video Tools", "Future integration • Video analysis/editing is not available yet.", "NOT CONNECTED")
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("PLUGIN CENTER", color = Cyan, fontSize = 20.sp)
+        Text("View JARVIS modules and planned integrations. External plugins are not installed or connected in this build.",
+            color = Muted, fontSize = 12.sp)
+        plugins.forEach { (name, detail, state) ->
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.fillMaxWidth().padding(13.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(name, color = Color.White, modifier = Modifier.weight(1f))
+                        Text(state, color = if (state == "ACTIVE") Cyan else Muted, fontSize = 10.sp)
+                    }
+                    Text(detail, color = Muted, fontSize = 12.sp)
+                }
+            }
+        }
+        Text("Safety: this screen is an inventory only. It does not download code, grant permissions, or connect accounts. A future plugin must declare permissions and request your approval before accessing data or performing sensitive actions.",
+            color = Muted, fontSize = 11.sp)
     }
 }
 
