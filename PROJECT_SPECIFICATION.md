@@ -170,6 +170,7 @@ The owner can rename the assistant on request (for example, “Change your name 
 - Provider interface for a future owner-approved AI service; no cloud provider or network connection is currently configured.
 
 **Not yet implemented:**
+- External plugin installation/connection, plugin permission manager, and runtime execution; the current Plugins screen is an inventory only.
 - Voice-command name changes and wake-phrase updates (display-name setting exists; voice is not implemented).
 - Real biometric/device-credential authentication and secure guest isolation.
 - Always-on wake phrase or background listening.
