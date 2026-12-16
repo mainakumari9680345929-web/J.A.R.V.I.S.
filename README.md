@@ -31,3 +31,13 @@ Always-on wake phrase, advanced AI/cloud connection, offline language model, bio
 
 ## Security notes
 The local lock is only a UI pause, not a security boundary. This app does not request network access and does not execute edited code. Never store passwords or API keys in source files.
+
+
+## Offline AI brain foundation
+
+The Assistant screen now routes messages through a modular local brain:
+- Intent classification for supported time/date, greeting, identity, help, thanks, and repeat requests.
+- Confidence labels and a conservative unknown-answer fallback rather than pretending to know.
+- Short session context held in RAM only; it is discarded when the app process ends.
+- An `AiProvider` interface is defined for a future explicitly enabled AI service, but no provider, network request, or API key is configured.
+- The current brain is deterministic offline logic, not a generative model or human-like consciousness.
