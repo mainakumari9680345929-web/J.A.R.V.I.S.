@@ -195,7 +195,7 @@ fun JarvisApp(
                     }
                 } else {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        listOf("Home", "Assistant", "AI Brain", "Notes", "Code", "Web Search", "Plugins", "Settings").forEach { item ->
+                        listOf("Home", "Assistant", "AI Brain", "Notes", "Code", "Device Scan", "Web Search", "Plugins", "Settings").forEach { item ->
                             FilterChip(selected = page == item, onClick = { page = item },
                                 label = { Text(item, fontSize = 11.sp) })
                         }
@@ -203,6 +203,7 @@ fun JarvisApp(
                     Spacer(Modifier.height(12.dp))
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
                         when (page) {
+                            "Device Scan" -> DeviceScanScreen(onStatus = { status = it })
                             "AI Brain" -> AiBrainScreen(cloudBrain = remember { OpenAiCloudBrain(context) }, onStatus = { status = it })
                             "Assistant" -> AssistantScreen(
                                 message, { message = it }, reply,
