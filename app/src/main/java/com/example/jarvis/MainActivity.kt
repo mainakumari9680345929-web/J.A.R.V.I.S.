@@ -386,13 +386,14 @@ private fun PluginsScreen() {
         Triple("Tool Router", "Built-in • Approved navigation commands inside JARVIS.", "ACTIVE"),
         Triple("Voice Input & Speech", "Built-in • Tap-to-start speech recognition and spoken replies.", "ACTIVE"),
         Triple("Web Search", "Built-in • Opens your query in the phone browser after you tap Search.", "ACTIVE"),
-        Triple("Advanced AI Provider", "Future integration • No cloud API or model is configured.", "NOT CONNECTED"),
-        Triple("Photo Understanding", "Future integration • Image analysis is not available yet.", "NOT CONNECTED"),
-        Triple("Video Tools", "Future integration • Video analysis/editing is not available yet.", "NOT CONNECTED")
+        Triple("OpenAI Cloud Brain", "Available • Requires your own API key and approval for each request.", "SETUP REQUIRED"),
+        Triple("Photo Understanding", "Available • User-selected photo analysis after explicit upload approval.", "SETUP REQUIRED"),
+        Triple("Video Understanding", "Available • Analyzes up to three sampled still frames after approval; no audio upload.", "SETUP REQUIRED"),
+        Triple("External AI & App Sharing", "Available • Android share chooser; you choose the receiving app and content.", "ACTIVE")
     )
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("PLUGIN CENTER", color = Cyan, fontSize = 20.sp)
-        Text("View built-in modules and planned integrations. Web Search hands off to your chosen browser; other external integrations are not connected.",
+        Text("View built-in modules and available integrations. Cloud AI and media analysis require your own provider setup and explicit approval. Web Search opens your browser.",
             color = Muted, fontSize = 12.sp)
         plugins.forEach { (name, detail, state) ->
             Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
@@ -405,7 +406,7 @@ private fun PluginsScreen() {
                 }
             }
         }
-        Text("Safety: this screen does not download plugin code or connect accounts. Web searches leave JARVIS only after you tap Search and are sent to Google in your browser. Future plugins must request approval before sensitive access.",
+        Text("Safety: this screen does not download plugin code or connect accounts. Web searches leave JARVIS only after you tap Search and are sent to Google in your browser. External app sharing always uses Android’s visible chooser. JARVIS cannot secretly read other apps or access their accounts. Automatic multi-provider comparison and media editing are not implemented yet.",
             color = Muted, fontSize = 11.sp)
     }
 }
