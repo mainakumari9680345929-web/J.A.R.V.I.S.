@@ -97,6 +97,84 @@ class OpenAiCloudBrain(private val context: Context) {
         }
     }
 
+
+    /**
+     * Sends one user-selected image to cloud vision only after the UI obtains explicit consent.
+     * imageDataUrl must be a data:image/jpeg;base64,... URL created from the selected image.
+     */
+    fun analyzeImage(imageDataUrl: String, prompt: String, model: String): String {
+        require(imageDataUrl.startsWith("data:image/")) { "The selected image could not be prepared." }
+        val content = JSONArray()
+            .put(JSONObject().put("type", "text").put("text", prompt.ifBlank {
+                "Describe this image carefully. Identify visible objects and text, and state uncertainty."
+            }))
+            .put(JSONObject().put("type", "image_url")
+                .put("image_url", JSONObject().put("url", imageDataUrl).put("detail", "high")))
+        return sendMultimodal(content, model)
+    }
+
+    /**
+     * Treats a video as a small set of sampled frames. The original video file is not uploaded.
+     */
+    fun analyzeVideoFrames(frameDataUrls: List<String>, prompt: String, model: String): String {
+        require(frameDataUrls.isNotEmpty()) { "No video frames could be extracted." }
+        require(frameDataUrls.size <= 4) { "Too many video frames were selected for analysis." }
+        val content = JSONArray().put(JSONObject().put("type", "text").put("text",
+            (prompt.ifBlank { "Summarize this video based on the supplied frames." }) +
+                "\\nThese are sampled frames from a video in chronological order. Describe only what the frames support; mention that events between frames may be missed."
+        ))
+        frameDataUrls.forEachIndexed { index, dataUrl ->
+            require(dataUrl.startsWith("data:image/")) { "A video frame could not be prepared." }
+            content.put(JSONObject().put("type", "text").put("text", "Video frame ${index + 1}"))
+            content.put(JSONObject().put("type", "image_url")
+                .put("image_url", JSONObject().put("url", dataUrl).put("detail", "low")))
+        }
+        return sendMultimodal(content, model)
+    }
+
+    private fun sendMultimodal(content: JSONArray, model: String): String {
+        val apiKey = readApiKey() ?: throw IllegalStateException(
+            "Add your API key in AI Setup before using cloud AI."
+        )
+        val cleanModel = model.trim().ifBlank { DEFAULT_MODEL }
+        val payload = JSONObject()
+            .put("model", cleanModel)
+            .put("messages", JSONArray()
+                .put(JSONObject().put("role", "system").put("content",
+                    "You are JARVIS, a careful visual assistant. Describe only visible evidence, do not identify private people, do not infer sensitive traits, and clearly state uncertainty."))
+                .put(JSONObject().put("role", "user").put("content", content)))
+            .put("max_tokens", 1200)
+
+        val connection = (URL("https://api.openai.com/v1/chat/completions")
+            .openConnection() as HttpURLConnection)
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 20_000
+            connection.readTimeout = 90_000
+            connection.doOutput = true
+            connection.setRequestProperty("Authorization", "Bearer $apiKey")
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("Accept", "application/json")
+            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val response = JSONObject(responseText)
+            if (status !in 200..299) {
+                val message = response.optJSONObject("error")?.optString("message")
+                    ?.takeIf { it.isNotBlank() } ?: "AI service returned HTTP $status."
+                throw IllegalStateException(message.take(500))
+            }
+            return response.optJSONArray("choices")?.optJSONObject(0)
+                ?.optJSONObject("message")?.optString("content")
+                ?.takeIf { it.isNotBlank() }
+                ?: "The AI service returned an empty response."
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     private fun readApiKey(): String? {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val ivText = prefs.getString("key_iv", null) ?: return null
