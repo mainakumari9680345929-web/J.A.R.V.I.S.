@@ -144,7 +144,7 @@ The owner can rename the assistant on request (for example, “Change your name 
 
 - Build with supported Android SDK/Android Studio toolchain.
 - Test on emulator and the actual Motorola device.
-- Add automated unit/UI tests for authentication gates, guest isolation, local storage, permission prompts, lock/recovery, update verification, and pairing flows.
+- Add automated unit/UI tests for authentication gates, guest isolation, local storage, permission prompts, lock/recovery, and update verification.
 - Do not label a feature “implemented” until code exists and its tests pass.
 - A source ZIP is not an APK; provide a separately built and tested APK only after a successful build.
 
