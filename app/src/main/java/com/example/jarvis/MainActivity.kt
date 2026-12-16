@@ -1,18 +1,25 @@
 package com.example.jarvis
 
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Note
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
@@ -26,6 +33,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val Navy = Color(0xFF071321)
 private val Panel = Color(0xFF10263A)
@@ -46,61 +56,123 @@ fun JarvisApp() {
     var assistantName by remember { mutableStateOf(prefs.getString("assistant_name", "JARVIS") ?: "JARVIS") }
     var page by remember { mutableStateOf("Home") }
     var locked by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Systems ready • Local prototype") }
+    var status by remember { mutableStateOf("Systems ready • Local assistant") }
+    var message by remember { mutableStateOf("") }
+    var reply by remember { mutableStateOf("I am ready. Ask me for the time, date, or local help.") }
+    var ttsReady by remember { mutableStateOf(false) }
+    val tts = remember {
+        TextToSpeech(context) { result -> ttsReady = result == TextToSpeech.SUCCESS }
+    }
+    DisposableEffect(tts) {
+        onDispose { tts.stop(); tts.shutdown() }
+    }
 
-    MaterialTheme(colorScheme = darkColorScheme(
-        primary = Cyan, background = Navy, surface = Panel,
-        onBackground = Color.White, onSurface = Color.White
-    )) {
+    fun respondTo(input: String): String {
+        val q = input.trim().lowercase(Locale.getDefault())
+        val result = when {
+            q.isBlank() -> "Please enter a message."
+            q.contains("time") -> "The time is " + SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())
+            q.contains("date") || q.contains("today") -> "Today is " + SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()).format(Date())
+            q == "help" || q.contains("what can you do") ->
+                "I can tell the local time and date, keep private notes, speak replies, accept voice input, and help you use Code Lab. Advanced AI needs an approved online service and is not connected yet."
+            q.contains("hello") || q.contains("hi jarvis") -> "Hello. Your local assistant is ready."
+            q.contains("who are you") -> "I am $assistantName, a local Android assistant prototype. I am software, not a conscious being."
+            else -> "I can handle basic offline commands right now. For advanced questions, an AI service must be connected with your permission."
+        }
+        return result
+    }
+
+    val speechResult = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+            if (spoken.isNotBlank()) {
+                message = spoken
+                reply = respondTo(spoken)
+                status = "Voice command processed locally"
+                if (ttsReady) tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
+            }
+        }
+    }
+    val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to $assistantName")
+            }
+            runCatching { speechResult.launch(intent) }
+                .onFailure { status = "Speech recognition service is unavailable on this device" }
+        } else status = "Microphone permission was not granted"
+    }
+
+    MaterialTheme(colorScheme = darkColorScheme(primary = Cyan, background = Navy, surface = Panel,
+        onBackground = Color.White, onSurface = Color.White)) {
         Surface(Modifier.fillMaxSize(), color = Navy) {
-            Column(Modifier.fillMaxSize().padding(18.dp)) {
+            Column(Modifier.fillMaxSize().padding(16.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column {
                         Text(assistantName.uppercase(), color = Cyan, fontSize = 27.sp)
-                        Text("PERSONAL ASSISTANT", color = Muted, fontSize = 11.sp)
+                        Text("PERSONAL ASSISTANT • LOCAL MODE", color = Muted, fontSize = 10.sp)
                     }
                     Icon(Icons.Default.Security, contentDescription = "Security", tint = Cyan)
                 }
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(14.dp))
                 if (locked) {
                     Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
                         Column(Modifier.padding(20.dp)) {
-                            Text("JARVIS LOCKED", color = Cyan, fontSize = 20.sp)
-                            Text("Personal features are paused. Unlock this prototype on this screen to continue.",
+                            Text("$assistantName LOCKED", color = Cyan, fontSize = 20.sp)
+                            Text("Personal features are paused. This prototype lock is not device authentication.",
                                 color = Muted)
                             Spacer(Modifier.height(12.dp))
-                            Button(onClick = { locked = false; status = "Unlocked locally" }) {
-                                Text("Unlock prototype")
-                            }
+                            Button(onClick = { locked = false; status = "Unlocked locally" }) { Text("Unlock prototype") }
                         }
                     }
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = page == "Home", onClick = { page = "Home" },
-                            label = { Text("Home") }, leadingIcon = { Icon(Icons.Default.Home, null) })
-                        FilterChip(selected = page == "Code Lab", onClick = { page = "Code Lab" },
-                            label = { Text("Code Lab") }, leadingIcon = { Icon(Icons.Default.Code, null) })
-                        FilterChip(selected = page == "Settings", onClick = { page = "Settings" },
-                            label = { Text("Settings") }, leadingIcon = { Icon(Icons.Default.Settings, null) })
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf("Home", "Assistant", "Notes", "Code", "Settings").forEach { item ->
+                            FilterChip(selected = page == item, onClick = { page = item },
+                                label = { Text(item, fontSize = 11.sp) })
+                        }
                     }
-                    Spacer(Modifier.height(14.dp))
-                    when (page) {
-                        "Code Lab" -> CodeLabScreen { status = it }
-                        "Settings" -> SettingsScreen(
-                            currentName = assistantName,
-                            onSaveName = { newName ->
+                    Spacer(Modifier.height(12.dp))
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        when (page) {
+                            "Assistant" -> AssistantScreen(
+                                message, { message = it }, reply,
+                                onSend = {
+                                    reply = respondTo(message)
+                                    status = "Handled on this device • No cloud request"
+                                    if (ttsReady) tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
+                                },
+                                onSpeak = {
+                                    if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                                        android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to $assistantName")
+                                        }
+                                        runCatching { speechResult.launch(intent) }
+                                            .onFailure { status = "Speech recognition service unavailable" }
+                                    } else microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                                },
+                                onStopSpeaking = { tts.stop() }
+                            )
+                            "Notes" -> NotesScreen(prefs, onStatus = { status = it })
+                            "Code" -> CodeLabScreen { status = it }
+                            "Settings" -> SettingsScreen(assistantName) { newName ->
                                 assistantName = newName
                                 prefs.edit().putString("assistant_name", newName).apply()
                                 status = "Assistant name updated"
                             }
-                        )
-                        else -> HomeScreen(status)
+                            else -> HomeScreen(status)
+                        }
                     }
-                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.height(8.dp))
                     Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
-                        Row(Modifier.fillMaxWidth().padding(12.dp),
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(status, color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            Text(status, color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
                             TextButton(onClick = { locked = true; status = "JARVIS safely locked" }) {
                                 Icon(Icons.Default.Lock, null, tint = Cyan)
                                 Text(" Lock", color = Cyan)
@@ -113,29 +185,98 @@ fun JarvisApp() {
     }
 }
 
+@Composable
+private fun AssistantScreen(
+    message: String,
+    onMessageChange: (String) -> Unit,
+    reply: String,
+    onSend: () -> Unit,
+    onSpeak: () -> Unit,
+    onStopSpeaking: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("VOICE & CHAT", color = Cyan, fontSize = 20.sp)
+        Text("Basic commands run locally. Speech recognition may use the speech service configured on your phone.",
+            color = Muted, fontSize = 12.sp)
+        Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Column(Modifier.padding(14.dp)) {
+                Text("ASSISTANT", color = Cyan, fontSize = 11.sp)
+                Text(reply, color = Color.White)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onSpeak) { Text("Speak reply") }
+                    TextButton(onClick = onStopSpeaking) { Text("Stop") }
+                }
+            }
+        }
+        OutlinedTextField(value = message, onValueChange = onMessageChange,
+            label = { Text("Type a command") }, modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onSend, enabled = message.isNotBlank()) { Text("Send") }
+            OutlinedButton(onClick = onSpeak) {
+                Icon(Icons.Default.Mic, contentDescription = null)
+                Text(" Voice")
+            }
+        }
+        Text("Try: “What time is it?”, “What is today's date?”, or “Help”.",
+            color = Muted, fontSize = 12.sp)
+        Text("Privacy: voice recognition is started only when you tap Voice and grant microphone permission. The selected speech service may process audio under its own privacy policy.",
+            color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun NotesScreen(prefs: android.content.SharedPreferences, onStatus: (String) -> Unit) {
+    val notes = remember {
+        mutableStateListOf<String>().apply {
+            addAll(prefs.getStringSet("private_notes", emptySet())?.toList().orEmpty())
+        }
+    }
+    var draft by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("PRIVATE NOTES", color = Cyan, fontSize = 20.sp)
+        Text("Notes are stored in this app's private preferences on this device. They are not synced.",
+            color = Muted, fontSize = 12.sp)
+        OutlinedTextField(value = draft, onValueChange = { draft = it.take(500) },
+            label = { Text("Write a note") }, modifier = Modifier.fillMaxWidth())
+        Button(onClick = {
+            val note = draft.trim()
+            if (note.isNotEmpty()) {
+                notes.add(0, note)
+                prefs.edit().putStringSet("private_notes", notes.toSet()).apply()
+                draft = ""
+                onStatus("Note saved locally")
+            }
+        }, enabled = draft.isNotBlank()) { Text("Save note") }
+        if (notes.isEmpty()) Text("No saved notes yet.", color = Muted)
+        notes.forEachIndexed { index, note ->
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(note, color = Color.White, modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        notes.removeAt(index)
+                        prefs.edit().putStringSet("private_notes", notes.toSet()).apply()
+                        onStatus("Note deleted")
+                    }) { Text("Delete") }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun SettingsScreen(currentName: String, onSaveName: (String) -> Unit) {
     var draftName by remember(currentName) { mutableStateOf(currentName) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("ASSISTANT SETTINGS", color = Cyan, fontSize = 20.sp)
-        Text("Change the assistant's display name. This setting is stored locally on this device.",
+        Text("Change the display name. This setting is stored locally on this device.",
             color = Muted, fontSize = 13.sp)
-        OutlinedTextField(
-            value = draftName,
-            onValueChange = { draftName = it.take(32) },
-            label = { Text("Assistant name") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Button(
-            onClick = {
-                val clean = draftName.trim()
-                if (clean.isNotBlank()) onSaveName(clean)
-            },
-            enabled = draftName.trim().isNotBlank()
-        ) { Text("Save assistant name") }
-        Text("Voice wake-name recognition will be added with the future voice module.",
+        OutlinedTextField(value = draftName, onValueChange = { draftName = it.take(32) },
+            label = { Text("Assistant name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Button(onClick = {
+            val clean = draftName.trim()
+            if (clean.isNotBlank()) onSaveName(clean)
+        }, enabled = draftName.trim().isNotBlank()) { Text("Save assistant name") }
+        Text("Wake-word detection is not included. Voice starts only after you tap the microphone.",
             color = Muted, fontSize = 12.sp)
     }
 }
@@ -146,23 +287,24 @@ private fun HomeScreen(status: String) {
         Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
             Column(Modifier.padding(18.dp)) {
                 Text("Good day.", color = Color.White, fontSize = 22.sp)
-                Text("Your assistant workspace is ready.", color = Muted)
-                Spacer(Modifier.height(12.dp))
-                Text("ONLINE AI  •  NOT CONNECTED", color = Cyan, fontSize = 12.sp)
-                Text("OFFLINE WORKSPACE  •  AVAILABLE", color = Cyan, fontSize = 12.sp)
+                Text("Your private, on-device workspace is ready.", color = Muted)
+                Spacer(Modifier.height(10.dp))
+                Text("LOCAL COMMANDS • AVAILABLE", color = Cyan, fontSize = 12.sp)
+                Text("VOICE INPUT • TAP TO START", color = Cyan, fontSize = 12.sp)
+                Text("CLOUD AI • NOT CONNECTED", color = Muted, fontSize = 12.sp)
             }
         }
-        Text("PROJECT MODULES", color = Muted, fontSize = 12.sp)
         listOf(
-            "Coding assistant" to "Open Code Lab to write and save code.",
-            "Privacy-first design" to "No network permission or data upload in this prototype.",
-            "Safe lock" to "Pauses the JARVIS interface without deleting phone data.",
-            "Upgrade checks" to "Real signed updates and rollback are not implemented yet."
+            "Voice and chat" to "Use typed commands or tap-to-start speech recognition with spoken replies.",
+            "Private notes" to "Create and delete notes stored in this app's private preferences.",
+            "Coding assistant" to "Write and save code locally in Code Lab; execution is disabled.",
+            "Privacy-first" to "No cloud AI connection or automatic data upload is configured.",
+            "Safe lock" to "Pauses this app only; it does not secure the phone or erase data."
         ).forEach { (title, detail) ->
             Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Column(Modifier.padding(14.dp)) {
+                Column(Modifier.padding(13.dp)) {
                     Text(title, color = Cyan)
-                    Text(detail, color = Muted, fontSize = 13.sp)
+                    Text(detail, color = Muted, fontSize = 12.sp)
                 }
             }
         }
@@ -174,53 +316,34 @@ private fun CodeLabScreen(onStatus: (String) -> Unit) {
     val context = LocalContext.current
     var language by remember { mutableStateOf("Kotlin") }
     var filename by remember { mutableStateOf("MyCode.kt") }
-    var code by remember { mutableStateOf(
-        "fun main() {\n    println(\"Hello from JARVIS\")\n}"
-    ) }
-    var note by remember { mutableStateOf("Your code stays on this device in this prototype.") }
+    var code by remember { mutableStateOf("fun main() {\n    println(\"Hello from JARVIS\")\n}") }
+    var note by remember { mutableStateOf("Your code stays on this device.") }
     val languages = listOf("Kotlin", "Python", "Java", "JavaScript", "C++", "HTML", "CSS")
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("CODE LAB", color = Cyan, fontSize = 20.sp)
-        Text("Write, edit and save code locally. Code execution and cloud AI are not enabled.",
-            color = Muted, fontSize = 13.sp)
+        Text("Write, edit and save code locally. Code execution and AI code generation are not enabled.",
+            color = Muted, fontSize = 12.sp)
         OutlinedTextField(value = filename, onValueChange = { filename = it },
             label = { Text("File name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Text("LANGUAGE", color = Muted, fontSize = 11.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            languages.take(4).forEach { lang ->
-                FilterChip(selected = language == lang, onClick = {
-                    language = lang
-                    filename = when(lang) {
-                        "Python" -> "main.py"; "Java" -> "Main.java"
-                        "JavaScript" -> "main.js"; else -> "MyCode.kt"
-                    }
-                }, label = { Text(lang) })
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            languages.drop(4).forEach { lang ->
-                FilterChip(selected = language == lang, onClick = {
-                    language = lang
-                    filename = when(lang) {
-                        "C++" -> "main.cpp"; "HTML" -> "index.html"; else -> "style.css"
-                    }
-                }, label = { Text(lang) })
+        languages.chunked(4).forEach { group ->
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                group.forEach { lang ->
+                    FilterChip(selected = language == lang, onClick = {
+                        language = lang
+                        filename = when (lang) {
+                            "Python" -> "main.py"; "Java" -> "Main.java"; "JavaScript" -> "main.js"
+                            "C++" -> "main.cpp"; "HTML" -> "index.html"; "CSS" -> "style.css"
+                            else -> "MyCode.kt"
+                        }
+                    }, label = { Text(lang, fontSize = 11.sp) })
+                }
             }
         }
         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF06101B))) {
-            BasicTextField(
-                value = code,
-                onValueChange = { code = it },
-                modifier = Modifier.fillMaxWidth().height(290.dp).padding(14.dp)
+            BasicTextField(value = code, onValueChange = { code = it },
+                modifier = Modifier.fillMaxWidth().height(260.dp).padding(12.dp)
                     .verticalScroll(rememberScrollState()),
-                textStyle = TextStyle(color = Color(0xFFD8F4FF), fontFamily = FontFamily.Monospace, fontSize = 13.sp),
-                decorationBox = { inner ->
-                    Box {
-                        if (code.isEmpty()) Text("Write your code here…", color = Muted)
-                        inner()
-                    }
-                }
-            )
+                textStyle = TextStyle(color = Color(0xFFD8F4FF), fontFamily = FontFamily.Monospace, fontSize = 13.sp))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
@@ -230,24 +353,21 @@ private fun CodeLabScreen(onStatus: (String) -> Unit) {
                 File(context.filesDir, safeName).writeText(code)
                 note = "Saved locally as $safeName"
                 onStatus(note)
-            }) {
-                Icon(Icons.Default.Save, null); Text(" Save locally")
-            }
+            }) { Icon(Icons.Default.Save, null); Text(" Save locally") }
             OutlinedButton(onClick = {
-                code = when(language) {
+                code = when (language) {
                     "Python" -> "def main():\n    print('Hello from JARVIS')\n\nif __name__ == '__main__':\n    main()"
                     "Java" -> "public class Main {\n    public static void main(String[] args) {\n        System.out.println(\"Hello from JARVIS\");\n    }\n}"
                     "JavaScript" -> "function main() {\n  console.log('Hello from JARVIS');\n}\nmain();"
-                    "C++" -> "#include <iostream>\nint main() {\n    std::cout << \"Hello from JARVIS\\\n\";\n    return 0;\n}"
+                    "C++" -> "#include <iostream>\nint main() {\n    std::cout << \"Hello from JARVIS\\n\";\n    return 0;\n}"
                     "HTML" -> "<!doctype html>\n<html>\n<head><title>My page</title></head>\n<body><h1>Hello from JARVIS</h1></body>\n</html>"
                     "CSS" -> "body {\n  font-family: sans-serif;\n}\n"
                     else -> "fun main() {\n    println(\"Hello from JARVIS\")\n}"
                 }
-                note = "Inserted a safe starter template."
+                note = "Inserted a starter template."
             }) { Text("Starter template") }
         }
         Text(note, color = Muted, fontSize = 12.sp)
-        Text("Safety: this editor does not run code. Review code before using it in another environment.",
-            color = Muted, fontSize = 11.sp)
+        Text("Safety: this editor does not execute code.", color = Muted, fontSize = 11.sp)
     }
 }
