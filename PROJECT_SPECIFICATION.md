@@ -161,12 +161,17 @@ The owner can rename the assistant on request (for example, “Change your name 
 - Private notes with local add/delete and app-private preference storage.
 - No network permission; microphone permission is requested only for tap-to-start voice input.
 
+**Added in the current development branch (prototype brain foundation):**
+- Modular offline brain with intent classification, confidence labels, conservative unknown-answer handling, and repeat-last-reply support.
+- Short conversation session context held in RAM only; it is not persisted or uploaded.
+- Provider interface for a future owner-approved AI service; no cloud provider or network connection is currently configured.
+
 **Not yet implemented:**
 - Voice-command name changes and wake-phrase updates (display-name setting exists; voice is not implemented).
 - Real biometric/device-credential authentication and secure guest isolation.
 - Always-on wake phrase or background listening.
 - Online AI, web search integration, or offline AI model.
-- Advanced AI/cloud integration and approved adaptive learning/memory system.
+- Generative AI model integration (cloud or on-device), semantic understanding beyond the small intent set, and owner-controlled persistent memory/adaptive learning.
 - Photo/video understanding and educational video workflows.
 - Photo/video/document editing tools.
 - Real code generation/debugging AI, syntax highlighting, compiler, or sandboxed execution.
