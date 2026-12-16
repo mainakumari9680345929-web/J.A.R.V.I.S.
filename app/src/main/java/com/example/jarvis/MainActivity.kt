@@ -56,7 +56,7 @@ fun JarvisApp() {
             Column(Modifier.fillMaxSize().padding(18.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column {
-                        Text(assistantName.upper(), color = Cyan, fontSize = 27.sp)
+                        Text(assistantName.uppercase(), color = Cyan, fontSize = 27.sp)
                         Text("PERSONAL ASSISTANT", color = Muted, fontSize = 11.sp)
                     }
                     Icon(Icons.Default.Security, contentDescription = "Security", tint = Cyan)
@@ -175,7 +175,7 @@ private fun CodeLabScreen(onStatus: (String) -> Unit) {
     var language by remember { mutableStateOf("Kotlin") }
     var filename by remember { mutableStateOf("MyCode.kt") }
     var code by remember { mutableStateOf(
-        "fun main() {\\n    println(\\"Hello from JARVIS\\")\\n}"
+        "fun main() {\n    println(\"Hello from JARVIS\")\n}"
     ) }
     var note by remember { mutableStateOf("Your code stays on this device in this prototype.") }
     val languages = listOf("Kotlin", "Python", "Java", "JavaScript", "C++", "HTML", "CSS")
@@ -235,13 +235,13 @@ private fun CodeLabScreen(onStatus: (String) -> Unit) {
             }
             OutlinedButton(onClick = {
                 code = when(language) {
-                    "Python" -> "def main():\\n    print('Hello from JARVIS')\\n\\nif __name__ == '__main__':\\n    main()"
-                    "Java" -> "public class Main {\\n    public static void main(String[] args) {\\n        System.out.println(\\"Hello from JARVIS\\");\\n    }\\n}"
-                    "JavaScript" -> "function main() {\\n  console.log('Hello from JARVIS');\\n}\\nmain();"
-                    "C++" -> "#include <iostream>\\nint main() {\\n    std::cout << \\"Hello from JARVIS\\\\n\\";\\n    return 0;\\n}"
-                    "HTML" -> "<!doctype html>\\n<html>\\n<head><title>My page</title></head>\\n<body><h1>Hello from JARVIS</h1></body>\\n</html>"
-                    "CSS" -> "body {\\n  font-family: sans-serif;\\n}\\n"
-                    else -> "fun main() {\\n    println(\\"Hello from JARVIS\\")\\n}"
+                    "Python" -> "def main():\n    print('Hello from JARVIS')\n\nif __name__ == '__main__':\n    main()"
+                    "Java" -> "public class Main {\n    public static void main(String[] args) {\n        System.out.println(\"Hello from JARVIS\");\n    }\n}"
+                    "JavaScript" -> "function main() {\n  console.log('Hello from JARVIS');\n}\nmain();"
+                    "C++" -> "#include <iostream>\nint main() {\n    std::cout << \"Hello from JARVIS\\\n\";\n    return 0;\n}"
+                    "HTML" -> "<!doctype html>\n<html>\n<head><title>My page</title></head>\n<body><h1>Hello from JARVIS</h1></body>\n</html>"
+                    "CSS" -> "body {\n  font-family: sans-serif;\n}\n"
+                    else -> "fun main() {\n    println(\"Hello from JARVIS\")\n}"
                 }
                 note = "Inserted a safe starter template."
             }) { Text("Starter template") }
