@@ -29,8 +29,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
+import com.example.jarvis.brain.LocalBrain
 import java.util.Locale
 
 private val Navy = Color(0xFF071321)
@@ -63,19 +62,12 @@ fun JarvisApp() {
         onDispose { tts.stop(); tts.shutdown() }
     }
 
+    val brain = remember { LocalBrain() }
+
     fun respondTo(input: String): String {
-        val q = input.trim().lowercase(Locale.getDefault())
-        val result = when {
-            q.isBlank() -> "Please enter a message."
-            q.contains("time") -> "The time is " + SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())
-            q.contains("date") || q.contains("today") -> "Today is " + SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()).format(Date())
-            q == "help" || q.contains("what can you do") ->
-                "I can tell the local time and date, keep private notes, speak replies, accept voice input, and help you use Code Lab. Advanced AI needs an approved online service and is not connected yet."
-            q.contains("hello") || q.contains("hi jarvis") -> "Hello. Your local assistant is ready."
-            q.contains("who are you") -> "I am $assistantName, a local Android assistant prototype. I am software, not a conscious being."
-            else -> "I can handle basic offline commands right now. For advanced questions, an AI service must be connected with your permission."
-        }
-        return result
+        val result = brain.respond(input, assistantName)
+        status = "Offline brain • ${result.intent} • confidence ${(result.confidence * 100).toInt()}%"
+        return result.text
     }
 
     val speechResult = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -84,7 +76,7 @@ fun JarvisApp() {
             if (spoken.isNotBlank()) {
                 message = spoken
                 reply = respondTo(spoken)
-                status = "Voice command processed locally"
+                status = "Voice processed by offline brain"
                 if (ttsReady) tts.speak(reply, TextToSpeech.QUEUE_FLUSH, android.os.Bundle(), "jarvis_reply")
             }
         }
@@ -137,7 +129,7 @@ fun JarvisApp() {
                                 message, { message = it }, reply,
                                 onSend = {
                                     reply = respondTo(message)
-                                    status = "Handled on this device • No cloud request"
+                                    status = "Handled by offline brain • No cloud request"
                                     if (ttsReady) tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
                                 },
                                 onSpeak = {
