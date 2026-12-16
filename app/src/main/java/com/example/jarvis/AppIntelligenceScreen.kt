@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -82,8 +80,8 @@ fun AppIntelligenceScreen(onStatus: (String) -> Unit) {
         if (filtered.isEmpty()) {
             Text(if (apps.isEmpty()) "No launcher apps were found." else "No matching apps.")
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(filtered, key = { it.packageName }) { app ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                filtered.forEach { app ->
                     Card {
                         Row(
                             Modifier.fillMaxWidth().padding(12.dp),
