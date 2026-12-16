@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
 import com.example.jarvis.brain.LocalBrain
+import com.example.jarvis.tools.ToolRouter
+import com.example.jarvis.tools.ToolRoute
 import java.util.Locale
 
 private val Navy = Color(0xFF071321)
@@ -63,8 +65,21 @@ fun JarvisApp() {
     }
 
     val brain = remember { LocalBrain() }
+    val toolRouter = remember { ToolRouter() }
 
     fun respondTo(input: String): String {
+        when (val route = toolRouter.route(input)) {
+            is ToolRoute.Navigate -> {
+                page = route.destination
+                status = "Approved local tool • ${route.toolId}"
+                return "Opening ${route.destination}."
+            }
+            is ToolRoute.NeedsConfirmation -> {
+                status = "Confirmation required • ${route.action}"
+                return route.message
+            }
+            is ToolRoute.NotMatched -> Unit
+        }
         val result = brain.respond(input, assistantName)
         status = "Offline brain • ${result.intent} • confidence ${(result.confidence * 100).toInt()}%"
         return result.text
