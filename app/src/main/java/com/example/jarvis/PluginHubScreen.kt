@@ -3,6 +3,8 @@ package com.example.jarvis
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,12 +28,19 @@ private data class JarvisConnector(
 fun PluginHubScreen() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("jarvis_plugin_permissions", Context.MODE_PRIVATE) }
+    val secureStore = remember { EncryptedLocalStore(context) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var query by remember { mutableStateOf("") }
     var showEnabledOnly by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("Choose a service to review its setup and permissions.") }
+    var githubClientId by remember { mutableStateOf(prefs.getString("github_oauth_client_id", "") ?: "") }
+    var githubUser by remember { mutableStateOf(prefs.getString("github_connected_user", "") ?: "") }
+    var githubBusy by remember { mutableStateOf(false) }
+    var githubUserCode by remember { mutableStateOf("") }
+    var githubVerificationUrl by remember { mutableStateOf("") }
+
     val connectors = remember {
         listOf(
-            JarvisConnector("GitHub", "Development", "Repositories, issues and pull requests through GitHub authorization.", "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps", "Repository data"),
             JarvisConnector("Google Drive", "Files", "Access selected Drive files using Google's official OAuth flow.", "https://developers.google.com/drive/api/guides/about-sdk", "Selected files"),
             JarvisConnector("Gmail", "Communication", "Email integration requires Gmail API scopes and explicit account consent.", "https://developers.google.com/gmail/api", "Email metadata/content"),
             JarvisConnector("Google Calendar", "Productivity", "Read or create calendar events only after OAuth authorization.", "https://developers.google.com/calendar/api/guides/overview", "Calendar events"),
@@ -49,22 +58,115 @@ fun PluginHubScreen() {
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("JARVIS PLUGIN HUB", color = Color(0xFF42D9F5), fontSize = 20.sp)
-        Text("Discover supported services, review access, and open their official developer setup.", color = Color(0xFFAAC1D2), fontSize = 12.sp)
+        Text("Discover supported services, review access, and connect accounts through official authorization.", color = Color(0xFFAAC1D2), fontSize = 12.sp)
+
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF10263A))) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("GitHub • Official sign-in", color = Color.White, fontSize = 16.sp)
+                if (githubUser.isNotBlank()) {
+                    Text("Connected as @${githubUser}", color = Color(0xFF42D9F5))
+                    Text("Granted scope: read:user (basic profile only). Private repository access is not requested.", color = Color(0xFFAAC1D2), fontSize = 11.sp)
+                    OutlinedButton(onClick = {
+                        secureStore.remove("github_access_token")
+                        prefs.edit().remove("github_connected_user").putBoolean("allow_GitHub", false).apply()
+                        githubUser = ""
+                        githubUserCode = ""
+                        notice = "GitHub token removed from this device. You can also revoke JARVIS in GitHub Settings → Applications."
+                    }) { Text("Disconnect GitHub") }
+                } else {
+                    Text("Create a GitHub OAuth App and enable Device Flow. Enter its public Client ID below. Never enter a client secret or password.", color = Color(0xFFAAC1D2), fontSize = 11.sp)
+                    OutlinedTextField(
+                        value = githubClientId,
+                        onValueChange = {
+                            githubClientId = it.trim()
+                            prefs.edit().putString("github_oauth_client_id", it.trim()).apply()
+                        },
+                        label = { Text("GitHub OAuth App Client ID") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Button(
+                        enabled = !githubBusy && githubClientId.isNotBlank(),
+                        onClick = {
+                            githubBusy = true
+                            githubUserCode = ""
+                            notice = "Requesting a GitHub device sign-in code…"
+                            Thread {
+                                try {
+                                    val device = GitHubDeviceAuth.requestDeviceCode(githubClientId.trim())
+                                    mainHandler.post {
+                                        githubUserCode = device.userCode
+                                        githubVerificationUrl = device.verificationUri
+                                        notice = "On GitHub, enter the displayed code and approve JARVIS. Waiting for approval…"
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(device.verificationUri)))
+                                        }
+                                    }
+                                    val deadline = System.currentTimeMillis() + device.expiresInSeconds * 1000L
+                                    var interval = device.intervalSeconds
+                                    var finished = false
+                                    while (System.currentTimeMillis() < deadline && !finished) {
+                                        Thread.sleep(interval * 1000L)
+                                        val result = GitHubDeviceAuth.pollForToken(githubClientId.trim(), device.deviceCode)
+                                        if (result.token != null) {
+                                            val username = GitHubDeviceAuth.fetchUsername(result.token)
+                                            secureStore.putString("github_access_token", result.token)
+                                            prefs.edit().putString("github_connected_user", username)
+                                                .putBoolean("allow_GitHub", true).apply()
+                                            mainHandler.post {
+                                                githubUser = username
+                                                githubUserCode = ""
+                                                notice = "GitHub connected successfully as @${username}."
+                                                githubBusy = false
+                                            }
+                                            finished = true
+                                        } else {
+                                            when (result.error) {
+                                                "authorization_pending" -> Unit
+                                                "slow_down" -> interval += 5
+                                                "access_denied" -> throw IllegalStateException("GitHub authorization was denied.")
+                                                "expired_token" -> throw IllegalStateException("The device code expired. Start again to get a new code.")
+                                                else -> if (!result.error.isNullOrBlank()) throw IllegalStateException("GitHub sign-in error: ${result.error}")
+                                            }
+                                        }
+                                    }
+                                    if (!finished) throw IllegalStateException("The GitHub device code expired. Start again.")
+                                } catch (error: Exception) {
+                                    mainHandler.post {
+                                        notice = error.message ?: "GitHub connection failed. Please try again."
+                                        githubBusy = false
+                                        githubUserCode = ""
+                                    }
+                                }
+                            }.start()
+                        }
+                    ) { Text(if (githubBusy) "Waiting for GitHub…" else "Connect GitHub") }
+                    if (githubUserCode.isNotBlank()) {
+                        Text("Your one-time code", color = Color(0xFFAAC1D2), fontSize = 11.sp)
+                        Text(githubUserCode, color = Color.White, fontSize = 26.sp)
+                        TextButton(onClick = {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(githubVerificationUrl))) }
+                        }) { Text("Open GitHub device page") }
+                    }
+                }
+                Text(notice, color = Color(0xFFAAC1D2), fontSize = 11.sp)
+                Text("JARVIS stores the access token encrypted with Android Keystore. The initial connection only verifies your GitHub profile; it does not read or change repositories.", color = Color(0xFFAAC1D2), fontSize = 10.sp)
+                TextButton(onClick = {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/settings/developers"))) }
+                }) { Text("Open GitHub OAuth App settings") }
+            }
+        }
+
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            label = { Text("Search apps and websites") },
+            label = { Text("Search other apps and websites") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Show permission-enabled only", color = Color.White, fontSize = 12.sp)
             Switch(checked = showEnabledOnly, onCheckedChange = { showEnabledOnly = it })
-        }
-        if (notice.isNotBlank()) {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF10263A))) {
-                Text(notice, color = Color(0xFFAAC1D2), fontSize = 11.sp, modifier = Modifier.padding(10.dp))
-            }
         }
         if (filtered.isEmpty()) Text("No matching services.", color = Color(0xFFAAC1D2))
         LazyColumn(
@@ -99,20 +201,20 @@ fun PluginHubScreen() {
                                 runCatching {
                                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(connector.setupUrl)))
                                 }.onSuccess {
-                                    notice = "Opened official ${connector.name} setup information in your browser. This does not connect the account yet."
+                                    notice = "Opened official ${connector.name} setup information. Account connection is not complete yet."
                                 }.onFailure {
                                     notice = "Could not open the browser. Try again when a browser is available."
                                 }
-                            }) { Text("Open official setup", fontSize = 11.sp) }
+                            }) { Text("Official setup", fontSize = 11.sp) }
                             TextButton(onClick = {
                                 prefs.edit().putBoolean("allow_${connector.name}", false).apply()
-                                notice = "${connector.name}: local JARVIS permission disabled. Revoke any existing provider authorization separately in that provider's account settings."
+                                notice = "${connector.name}: local JARVIS permission disabled. Revoke provider authorization separately in that provider's account settings."
                             }) { Text("Disable", fontSize = 11.sp) }
                         }
                     }
                 }
             }
         }
-        Text("Connection status: this first Plugin Hub version is a searchable catalog with local permission controls. It does not yet authenticate accounts or access external app data. Each real connector needs its own secure OAuth/API implementation. Never paste passwords, private tokens, or API keys into chat or public code.", color = Color(0xFFAAC1D2), fontSize = 10.sp)
+        Text("Other connectors are catalog entries only until their own secure OAuth/API integration is implemented. Permission switches alone do not connect accounts or grant access.", color = Color(0xFFAAC1D2), fontSize = 10.sp)
     }
 }
