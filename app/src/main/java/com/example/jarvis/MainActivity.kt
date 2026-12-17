@@ -376,7 +376,7 @@ fun JarvisApp(
                                     }
                                 }
                             )
-                            "Plugins" -> PluginsScreen()
+                            "Plugins" -> PluginHubScreen()
                             "Settings" -> SettingsScreen(assistantName) { newName ->
                                 assistantName = newName
                                 prefs.edit().putString("assistant_name", newName).apply()
