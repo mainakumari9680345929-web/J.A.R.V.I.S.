@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import java.io.File
 import com.example.jarvis.brain.LocalBrain
 import com.example.jarvis.brain.OpenAiCloudBrain
+import com.example.jarvis.brain.MultiModelAiEngine
 import com.example.jarvis.tools.ToolRouter
 import com.example.jarvis.tools.ToolRoute
 import java.util.Locale
@@ -639,61 +640,113 @@ private fun AiBrainScreen(
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("jarvis_preferences", android.content.Context.MODE_PRIVATE) }
+    val engine = remember { MultiModelAiEngine(context, cloudBrain) }
+    var provider by remember { mutableStateOf(MultiModelAiEngine.Provider.AUTO) }
     var apiKeyDraft by remember { mutableStateOf("") }
-    var model by remember { mutableStateOf(prefs.getString("ai_model", OpenAiCloudBrain.DEFAULT_MODEL) ?: OpenAiCloudBrain.DEFAULT_MODEL) }
+    var openAiModel by remember { mutableStateOf(prefs.getString("ai_model", MultiModelAiEngine.DEFAULT_OPENAI_MODEL) ?: MultiModelAiEngine.DEFAULT_OPENAI_MODEL) }
+    var claudeModel by remember { mutableStateOf(prefs.getString("claude_model", MultiModelAiEngine.DEFAULT_CLAUDE_MODEL) ?: MultiModelAiEngine.DEFAULT_CLAUDE_MODEL) }
     var prompt by remember { mutableStateOf("") }
-    var answer by remember { mutableStateOf("Cloud AI is optional. Configure your own API key, then confirm before each request.") }
-    var configured by remember { mutableStateOf(cloudBrain.hasApiKey()) }
+    var answer by remember { mutableStateOf("Connect one or both providers, choose a model or AUTO, then ask JARVIS.") }
+    var answerMeta by remember { mutableStateOf("") }
+    var configured by remember { mutableStateOf(engine.availableProviders()) }
     var busy by remember { mutableStateOf(false) }
     var showConsent by remember { mutableStateOf(false) }
     var setupMessage by remember { mutableStateOf("") }
+
+    val selectedProviderConfigured = when (provider) {
+        MultiModelAiEngine.Provider.AUTO -> configured.isNotEmpty()
+        else -> provider in configured
+    }
+    val selectedModel = when (provider) {
+        MultiModelAiEngine.Provider.CLAUDE -> claudeModel
+        else -> openAiModel
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("GENERATIVE AI BRAIN", color = Cyan, fontSize = 20.sp)
-        Text("Real cloud AI through the OpenAI API. Your offline commands remain available separately.", color = Muted, fontSize = 12.sp)
+        Text("JARVIS MULTI-MODEL AI BRAIN", color = Cyan, fontSize = 20.sp)
+        Text("Use OpenAI, Claude, or AUTO routing. AUTO chooses one available provider using simple task keywords; it does not benchmark models or send your prompt to both.", color = Muted, fontSize = 12.sp)
+
         Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
-            Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (configured) "API KEY SAVED ENCRYPTED ON THIS DEVICE" else "CONNECT YOUR AI PROVIDER", color = Cyan, fontSize = 11.sp)
-                Text("Create your API key through the provider's official account page. Never paste it into GitHub, a chat, or a public file.", color = Muted, fontSize = 11.sp)
+            Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("PROVIDER SETUP", color = Cyan, fontSize = 14.sp)
+                Text("Choose which provider's key you are adding or removing.", color = Muted, fontSize = 11.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(MultiModelAiEngine.Provider.OPENAI, MultiModelAiEngine.Provider.CLAUDE).forEach { item ->
+                        FilterChip(
+                            selected = provider == item,
+                            onClick = { provider = item; apiKeyDraft = "" },
+                            label = { Text(item.name) }
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = apiKeyDraft,
                     onValueChange = { apiKeyDraft = it },
-                    label = { Text("API key (hidden)") },
+                    label = { Text(if (provider == MultiModelAiEngine.Provider.CLAUDE) "Anthropic API key (hidden)" else "OpenAI API key (hidden)") },
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = model,
-                    onValueChange = { model = it; prefs.edit().putString("ai_model", it).apply() },
-                    label = { Text("Model ID") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
-                        runCatching { cloudBrain.saveApiKey(apiKeyDraft.trim()) }
+                        runCatching { engine.saveKey(provider, apiKeyDraft.trim()) }
                             .onSuccess {
                                 apiKeyDraft = ""
-                                configured = true
-                                setupMessage = "API key encrypted and saved on this device."
-                                onStatus("Cloud AI key saved securely")
+                                configured = engine.availableProviders()
+                                setupMessage = "${provider.name} key encrypted and saved on this device."
+                                onStatus("${provider.name} API key saved")
                             }
-                            .onFailure { setupMessage = it.message ?: "Could not save API key." }
+                            .onFailure { setupMessage = it.message ?: "Could not save provider key." }
                     }, enabled = apiKeyDraft.isNotBlank()) { Text("Save key") }
                     OutlinedButton(onClick = {
-                        cloudBrain.clearApiKey()
-                        configured = false
-                        apiKeyDraft = ""
-                        setupMessage = "Saved API key removed."
-                        onStatus("Cloud AI key removed")
-                    }, enabled = configured) { Text("Remove key") }
+                        runCatching { engine.removeKey(provider) }
+                            .onSuccess {
+                                configured = engine.availableProviders()
+                                apiKeyDraft = ""
+                                setupMessage = "${provider.name} key removed from this device."
+                                onStatus("${provider.name} API key removed")
+                            }
+                            .onFailure { setupMessage = it.message ?: "Could not remove key." }
+                    }, enabled = provider in configured) { Text("Remove key") }
                 }
                 if (setupMessage.isNotBlank()) Text(setupMessage, color = Muted, fontSize = 11.sp)
+                Text("Configured: ${configured.joinToString { it.name }.ifBlank { "none" }}", color = Muted, fontSize = 11.sp)
             }
         }
-        Text("CHAT WITH AI", color = Cyan, fontSize = 15.sp)
+
         Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
-            Text(answer, color = Color.White, modifier = Modifier.fillMaxWidth().padding(14.dp))
+            Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("MODEL SELECTION", color = Cyan, fontSize = 14.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MultiModelAiEngine.Provider.values().forEach { item ->
+                        FilterChip(selected = provider == item, onClick = { provider = item },
+                            label = { Text(item.name) })
+                    }
+                }
+                OutlinedTextField(
+                    value = openAiModel,
+                    onValueChange = { openAiModel = it; prefs.edit().putString("ai_model", it).apply() },
+                    label = { Text("OpenAI model ID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = claudeModel,
+                    onValueChange = { claudeModel = it; prefs.edit().putString("claude_model", it).apply() },
+                    label = { Text("Claude model ID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("AUTO selects one configured provider. You can override model IDs; availability depends on your provider account.", color = Muted, fontSize = 11.sp)
+            }
+        }
+
+        Text("CHAT WITH JARVIS AI", color = Cyan, fontSize = 15.sp)
+        Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                if (answerMeta.isNotBlank()) Text(answerMeta, color = Cyan, fontSize = 11.sp)
+                Text(answer, color = Color.White)
+            }
         }
         OutlinedTextField(
             value = prompt,
@@ -704,30 +757,43 @@ private fun AiBrainScreen(
         )
         Button(
             onClick = { showConsent = true },
-            enabled = configured && prompt.isNotBlank() && !busy,
+            enabled = selectedProviderConfigured && prompt.isNotBlank() && !busy,
             modifier = Modifier.fillMaxWidth()
-        ) { Text(if (busy) "Thinking…" else "Ask AI (confirm first)") }
-        Text("Privacy: only the text in this box is sent when you confirm. Notes, code files, microphone audio, and other app data are not attached automatically. The AI provider receives the prompt and may process it under its own terms.", color = Muted, fontSize = 11.sp)
-        Text("Network use may incur provider charges. Check pricing with a parent/guardian before enabling paid API usage.", color = Muted, fontSize = 11.sp)
+        ) { Text(if (busy) "Thinking…" else "Ask ${provider.name} (confirm first)") }
+        if (!selectedProviderConfigured) {
+            Text("Connect the selected provider first. AUTO needs at least one configured provider.", color = Muted, fontSize = 11.sp)
+        }
+        Text("Privacy: only the text in this box is sent after you approve. The request goes to one selected provider, not both. Do not send passwords, API keys, private notes, or sensitive personal information.", color = Muted, fontSize = 11.sp)
+        Text("Cloud providers process submitted prompts under their own terms. API usage may cost money; review pricing with a parent/guardian before use.", color = Muted, fontSize = 11.sp)
     }
 
     if (showConsent) {
         AlertDialog(
             onDismissRequest = { showConsent = false },
             title = { Text("Send this message to cloud AI?") },
-            text = { Text("Your typed message will be sent over the internet to OpenAI using the API key saved on this device. Do not include passwords, private notes, or sensitive personal information. Continue?") },
+            text = { Text("Your typed message will be sent over the internet to ${provider.name} (AUTO may select one configured provider). Only this prompt is sent. Continue?") },
             confirmButton = {
                 TextButton(onClick = {
                     showConsent = false
                     busy = true
                     val question = prompt.trim()
-                    val selectedModel = model.trim().ifBlank { OpenAiCloudBrain.DEFAULT_MODEL }
+                    val selectedProvider = provider
+                    val openModel = openAiModel.trim().ifBlank { MultiModelAiEngine.DEFAULT_OPENAI_MODEL }
+                    val claudeModelId = claudeModel.trim().ifBlank { MultiModelAiEngine.DEFAULT_CLAUDE_MODEL }
                     Thread {
-                        val result = runCatching { cloudBrain.generate(question, selectedModel) }
+                        val result = runCatching {
+                            engine.generate(question, selectedProvider, openModel, claudeModelId)
+                        }
                         Handler(Looper.getMainLooper()).post {
-                            answer = result.getOrElse { "AI request failed: ${it.message ?: "Unknown error"}" }
+                            result.onSuccess {
+                                answer = it.text
+                                answerMeta = "Provider: ${it.provider.name} • Model: ${it.model}"
+                            }.onFailure {
+                                answer = "AI request failed: ${it.message ?: "Unknown error"}"
+                                answerMeta = ""
+                            }
                             busy = false
-                            onStatus(if (result.isSuccess) "Generative AI response received" else "Generative AI request failed")
+                            onStatus(if (result.isSuccess) "AI response received from ${result.getOrNull()?.provider?.name}" else "AI request failed")
                         }
                     }.start()
                 }) { Text("Send message") }
