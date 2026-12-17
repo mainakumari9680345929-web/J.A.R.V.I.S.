@@ -49,7 +49,6 @@ import java.io.File
 import androidx.media3.common.MediaItem
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
-import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
@@ -67,7 +66,6 @@ fun PhotoVideoEditingScreen(onStatus: (String) -> Unit) {
     var rotation by remember { mutableStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var videoUri by remember { mutableStateOf<Uri?>(null) }
-    var musicUri by remember { mutableStateOf<Uri?>(null) }
     var videoDurationMs by remember { mutableStateOf(0L) }
     var trimStartMs by remember { mutableStateOf(0L) }
     var trimEndMs by remember { mutableStateOf(0L) }
@@ -113,7 +111,6 @@ fun PhotoVideoEditingScreen(onStatus: (String) -> Unit) {
         if (uri != null) {
             busy = true
             videoUri = uri
-            musicUri = null
             Thread {
                 val duration = runCatching {
                     MediaMetadataRetriever().use { retriever ->
@@ -132,11 +129,6 @@ fun PhotoVideoEditingScreen(onStatus: (String) -> Unit) {
             }.start()
         }
     }
-    val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        musicUri = uri
-        if (uri != null) onStatus("Background audio selected • It will be mixed into the exported video")
-    }
-
     val preview = remember(sourceBitmap, brightness, contrast, saturation, rotation) {
         sourceBitmap?.let { original ->
             val color = ColorMatrix().apply {
@@ -282,16 +274,7 @@ fun PhotoVideoEditingScreen(onStatus: (String) -> Unit) {
         }
         runCatching {
             val transformer = Transformer.Builder(context).addListener(listener).build()
-            val backgroundMusic = musicUri
-            if (backgroundMusic == null) {
-                transformer.start(editedClip, outputFile.absolutePath)
-            } else {
-                val videoSequence = EditedMediaItemSequence.withAudioAndVideoFrom(listOf(editedClip))
-                val musicItem = EditedMediaItem.Builder(MediaItem.fromUri(backgroundMusic)).build()
-                val audioSequence = EditedMediaItemSequence.withAudioFrom(listOf(musicItem))
-                    .buildUpon().setIsLooping(true).build()
-                transformer.start(Composition.Builder(videoSequence, audioSequence).build(), outputFile.absolutePath)
-            }
+            transformer.start(editedClip, outputFile.absolutePath)
             onStatus("Video export started • Keep JARVIS open until it finishes")
         }.onFailure {
             outputFile.delete()
@@ -336,7 +319,7 @@ fun PhotoVideoEditingScreen(onStatus: (String) -> Unit) {
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("VIDEO EDITING", style = MaterialTheme.typography.titleMedium)
-                Text("Trim a selected video and export a new MP4 on your phone. Optionally add a music/audio track.", style = MaterialTheme.typography.bodySmall)
+                Text("Trim a selected video and export a new MP4 copy on your phone.", style = MaterialTheme.typography.bodySmall)
                 Button(onClick = { videoPicker.launch("video/*") }, enabled = !busy) { Text("Choose video") }
                 if (busy) Text("Loading or exporting video…")
                 if (videoUri != null && videoDurationMs > 0L) {
@@ -355,15 +338,11 @@ fun PhotoVideoEditingScreen(onStatus: (String) -> Unit) {
                         valueRange = (trimStartMs + 500L).coerceAtMost(videoDurationMs).toFloat()..videoDurationMs.toFloat(),
                         enabled = !busy
                     )
-                    OutlinedButton(onClick = { musicPicker.launch("audio/*") }, enabled = !busy) {
-                        Text(if (musicUri == null) "Add background audio" else "Change background audio")
-                    }
-                    if (musicUri != null) Text("Background audio selected • loops to fill the clip", style = MaterialTheme.typography.bodySmall)
                     Button(onClick = ::exportVideo, enabled = !busy && trimEndMs - trimStartMs >= 500L, modifier = Modifier.fillMaxWidth()) {
                         Text("Export edited MP4")
                     }
                 }
-                Text("Export creates a separate MP4. The source video and selected audio are not overwritten or uploaded. Export time depends on video length, resolution and phone performance.", style = MaterialTheme.typography.bodySmall)
+                Text("Export creates a separate MP4. The source video is not overwritten or uploaded. Export time depends on video length, resolution and phone performance.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
