@@ -118,6 +118,8 @@ fun JarvisApp(
     var status by remember { mutableStateOf("Systems ready • Local assistant") }
     var message by remember { mutableStateOf("") }
     var webQuery by remember { mutableStateOf("") }
+    var pendingAiPrompt by remember { mutableStateOf("") }
+    var pendingAiProvider by remember { mutableStateOf(MultiModelAiEngine.Provider.AUTO) }
     var reply by remember { mutableStateOf("I am ready. Ask me for the time, date, or local help.") }
     var ttsReady by remember { mutableStateOf(false) }
     val tts = remember {
@@ -134,9 +136,23 @@ fun JarvisApp(
         when (val route = toolRouter.route(input)) {
             is ToolRoute.Navigate -> {
                 page = route.destination
-                route.query?.let { webQuery = it }
-                status = "Approved local tool • ${route.toolId}"
-                return "Opening ${route.destination}."
+                when (route.toolId) {
+                    "cloud_ai_openai", "cloud_ai_claude", "cloud_ai_auto" -> {
+                        pendingAiPrompt = route.query.orEmpty()
+                        pendingAiProvider = when (route.toolId) {
+                            "cloud_ai_openai" -> MultiModelAiEngine.Provider.OPENAI
+                            "cloud_ai_claude" -> MultiModelAiEngine.Provider.CLAUDE
+                            else -> MultiModelAiEngine.Provider.AUTO
+                        }
+                    }
+                    "web_search" -> route.query?.let { webQuery = it }
+                }
+                status = "Voice command routed • ${route.toolId}"
+                return when (route.toolId) {
+                    "cloud_ai_openai", "cloud_ai_claude", "cloud_ai_auto" ->
+                        "Opening online AI. Review the prompt and confirm before it is sent."
+                    else -> "Opening ${route.destination}."
+                }
             }
             is ToolRoute.NeedsConfirmation -> {
                 status = "Confirmation required • ${route.action}"
@@ -155,7 +171,6 @@ fun JarvisApp(
             if (spoken.isNotBlank()) {
                 message = spoken
                 reply = respondTo(spoken)
-                status = "Voice processed by offline brain"
                 if (ttsReady) tts.speak(reply, TextToSpeech.QUEUE_FLUSH, android.os.Bundle(), "jarvis_reply")
             }
         }
@@ -243,7 +258,12 @@ fun JarvisApp(
                             "Device Scan" -> DeviceScanScreen(onStatus = { status = it })
                             "Media AI" -> MediaUnderstandingScreen(onStatus = { status = it })
                             "Media Editor" -> PhotoVideoEditingScreen(onStatus = { status = it })
-                            "AI Brain" -> AiBrainScreen(cloudBrain = remember { OpenAiCloudBrain(context) }, onStatus = { status = it })
+                            "AI Brain" -> AiBrainScreen(
+                                cloudBrain = remember { OpenAiCloudBrain(context) },
+                                initialPrompt = pendingAiPrompt,
+                                initialProvider = pendingAiProvider,
+                                onStatus = { status = it }
+                            )
                             "Assistant" -> AssistantScreen(
                                 message, { message = it }, reply,
                                 onSend = {
@@ -661,16 +681,18 @@ private fun CodeLabScreen(onStatus: (String) -> Unit) {
 @Composable
 private fun AiBrainScreen(
     cloudBrain: OpenAiCloudBrain,
+    initialPrompt: String = "",
+    initialProvider: MultiModelAiEngine.Provider = MultiModelAiEngine.Provider.AUTO,
     onStatus: (String) -> Unit
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("jarvis_preferences", android.content.Context.MODE_PRIVATE) }
     val engine = remember { MultiModelAiEngine(context, cloudBrain) }
-    var provider by remember { mutableStateOf(MultiModelAiEngine.Provider.AUTO) }
+    var provider by remember(initialProvider) { mutableStateOf(initialProvider) }
     var apiKeyDraft by remember { mutableStateOf("") }
     var openAiModel by remember { mutableStateOf(prefs.getString("ai_model", MultiModelAiEngine.DEFAULT_OPENAI_MODEL) ?: MultiModelAiEngine.DEFAULT_OPENAI_MODEL) }
     var claudeModel by remember { mutableStateOf(prefs.getString("claude_model", MultiModelAiEngine.DEFAULT_CLAUDE_MODEL) ?: MultiModelAiEngine.DEFAULT_CLAUDE_MODEL) }
-    var prompt by remember { mutableStateOf("") }
+    var prompt by remember(initialPrompt) { mutableStateOf(initialPrompt) }
     var answer by remember { mutableStateOf("Connect one or both providers, choose a model or AUTO, then ask JARVIS.") }
     var answerMeta by remember { mutableStateOf("") }
     var configured by remember { mutableStateOf(engine.availableProviders()) }
