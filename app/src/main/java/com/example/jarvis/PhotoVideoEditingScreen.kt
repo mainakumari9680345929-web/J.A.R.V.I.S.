@@ -9,6 +9,7 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -44,6 +45,14 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.io.OutputStream
+import java.io.File
+import androidx.media3.common.MediaItem
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
 import kotlin.math.max
 
 @Composable
@@ -58,7 +67,10 @@ fun PhotoVideoEditingScreen(onStatus: (String) -> Unit) {
     var rotation by remember { mutableStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var videoUri by remember { mutableStateOf<Uri?>(null) }
-    var showVideoHandoff by remember { mutableStateOf(false) }
+    var musicUri by remember { mutableStateOf<Uri?>(null) }
+    var videoDurationMs by remember { mutableStateOf(0L) }
+    var trimStartMs by remember { mutableStateOf(0L) }
+    var trimEndMs by remember { mutableStateOf(0L) }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -99,10 +111,30 @@ fun PhotoVideoEditingScreen(onStatus: (String) -> Unit) {
 
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
+            busy = true
             videoUri = uri
-            showVideoHandoff = true
-            onStatus("Video selected • Choose a compatible editor to continue")
+            musicUri = null
+            Thread {
+                val duration = runCatching {
+                    MediaMetadataRetriever().use { retriever ->
+                        retriever.setDataSource(context, uri)
+                        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    }
+                }.getOrDefault(0L)
+                handler.post {
+                    busy = false
+                    videoDurationMs = duration
+                    trimStartMs = 0L
+                    trimEndMs = duration
+                    if (duration > 0L) onStatus("Video loaded • Set trim points and export an MP4 copy")
+                    else onStatus("Could not read video duration or format")
+                }
+            }.start()
         }
+    }
+    val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        musicUri = uri
+        if (uri != null) onStatus("Background audio selected • It will be mixed into the exported video")
     }
 
     val preview = remember(sourceBitmap, brightness, contrast, saturation, rotation) {
@@ -175,6 +207,99 @@ fun PhotoVideoEditingScreen(onStatus: (String) -> Unit) {
         }.start()
     }
 
+    fun exportVideo() {
+        val source = videoUri ?: return
+        val duration = videoDurationMs
+        val start = trimStartMs
+        val end = trimEndMs
+        if (duration <= 0L || start < 0L || end > duration || end - start < 500L) {
+            onStatus("Choose a valid clip range of at least half a second")
+            return
+        }
+        busy = true
+        val outputFile = File(context.cacheDir, "jarvis_video_${System.currentTimeMillis()}.mp4")
+        val clip = MediaItem.Builder()
+            .setUri(source)
+            .setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(start)
+                    .setEndPositionMs(end)
+                    .build()
+            ).build()
+        val editedClip = EditedMediaItem.Builder(clip).build()
+        val listener = object : Transformer.Listener {
+            override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                Thread {
+                    val saved = runCatching {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            val name = "JARVIS_VIDEO_${System.currentTimeMillis()}.mp4"
+                            val values = ContentValues().apply {
+                                put(MediaStore.Video.Media.DISPLAY_NAME, name)
+                                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/JARVIS")
+                                put(MediaStore.Video.Media.IS_PENDING, 1)
+                            }
+                            val resolver = context.contentResolver
+                            val target = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                                ?: error("Could not create output video in Movies.")
+                            try {
+                                val output = resolver.openOutputStream(target) ?: error("Could not open output video.")
+                                output.use { stream -> outputFile.inputStream().use { it.copyTo(stream) } }
+                                val complete = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
+                                resolver.update(target, complete, null, null)
+                                target
+                            } catch (error: Throwable) {
+                                resolver.delete(target, null, null)
+                                throw error
+                            }
+                        } else {
+                            val folder = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)
+                                ?: error("App movie folder is unavailable.")
+                            val target = File(folder, "JARVIS_VIDEO_${System.currentTimeMillis()}.mp4")
+                            outputFile.copyTo(target, overwrite = false)
+                            target
+                        }
+                    }
+                    outputFile.delete()
+                    handler.post {
+                        busy = false
+                        saved.onSuccess {
+                            onStatus(if (it is Uri) "Trimmed video exported to Movies/JARVIS" else "Trimmed video saved in JARVIS app Movies storage")
+                        }.onFailure {
+                            onStatus("Video export finished, but saving failed: ${it.message ?: "unknown error"}")
+                        }
+                    }
+                }.start()
+            }
+
+            override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                outputFile.delete()
+                handler.post {
+                    busy = false
+                    onStatus("Video export failed: ${exportException.message ?: "unsupported video or codec"}")
+                }
+            }
+        }
+        runCatching {
+            val transformer = Transformer.Builder(context).addListener(listener).build()
+            val backgroundMusic = musicUri
+            if (backgroundMusic == null) {
+                transformer.start(editedClip, outputFile.absolutePath)
+            } else {
+                val videoSequence = EditedMediaItemSequence.withAudioAndVideoFrom(listOf(editedClip))
+                val musicItem = EditedMediaItem.Builder(MediaItem.fromUri(backgroundMusic)).build()
+                val audioSequence = EditedMediaItemSequence.withAudioFrom(listOf(musicItem))
+                    .buildUpon().setIsLooping(true).build()
+                transformer.start(Composition.Builder(videoSequence, audioSequence).build(), outputFile.absolutePath)
+            }
+            onStatus("Video export started • Keep JARVIS open until it finishes")
+        }.onFailure {
+            outputFile.delete()
+            busy = false
+            onStatus("Could not start video export: ${it.message ?: "unsupported media"}")
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("PHOTO & VIDEO EDITOR", style = MaterialTheme.typography.headlineSmall)
         Text("Basic photo adjustments run on your phone. Video editing opens a compatible editor app you choose.", style = MaterialTheme.typography.bodySmall)
@@ -211,37 +336,36 @@ fun PhotoVideoEditingScreen(onStatus: (String) -> Unit) {
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("VIDEO EDITING", style = MaterialTheme.typography.titleMedium)
-                Text("Choose a video, then hand it to an installed editor through Android's app chooser. The editor controls trimming, music, titles, transitions and export.", style = MaterialTheme.typography.bodySmall)
-                Button(onClick = { videoPicker.launch("video/*") }) { Text("Choose video to edit") }
-                videoUri?.let { Text("Selected video: ${it.lastPathSegment ?: "video"}", style = MaterialTheme.typography.bodySmall) }
-                Text("JARVIS does not upload the video or edit it in the background. Availability of editing tools depends on the editor app you select.", style = MaterialTheme.typography.bodySmall)
+                Text("Trim a selected video and export a new MP4 on your phone. Optionally add a music/audio track.", style = MaterialTheme.typography.bodySmall)
+                Button(onClick = { videoPicker.launch("video/*") }, enabled = !busy) { Text("Choose video") }
+                if (busy) Text("Loading or exporting video…")
+                if (videoUri != null && videoDurationMs > 0L) {
+                    Text("Video duration: ${videoDurationMs / 1000}s")
+                    Text("Trim start: ${trimStartMs / 1000}s")
+                    Slider(
+                        value = trimStartMs.toFloat(),
+                        onValueChange = { trimStartMs = it.toLong().coerceAtMost(trimEndMs - 500L) },
+                        valueRange = 0f..(videoDurationMs - 500L).coerceAtLeast(0L).toFloat(),
+                        enabled = !busy
+                    )
+                    Text("Trim end: ${trimEndMs / 1000}s")
+                    Slider(
+                        value = trimEndMs.toFloat(),
+                        onValueChange = { trimEndMs = it.toLong().coerceAtLeast(trimStartMs + 500L) },
+                        valueRange = (trimStartMs + 500L).coerceAtMost(videoDurationMs).toFloat()..videoDurationMs.toFloat(),
+                        enabled = !busy
+                    )
+                    OutlinedButton(onClick = { musicPicker.launch("audio/*") }, enabled = !busy) {
+                        Text(if (musicUri == null) "Add background audio" else "Change background audio")
+                    }
+                    if (musicUri != null) Text("Background audio selected • loops to fill the clip", style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = ::exportVideo, enabled = !busy && trimEndMs - trimStartMs >= 500L, modifier = Modifier.fillMaxWidth()) {
+                        Text("Export edited MP4")
+                    }
+                }
+                Text("Export creates a separate MP4. The source video and selected audio are not overwritten or uploaded. Export time depends on video length, resolution and phone performance.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
 
-    if (showVideoHandoff) {
-        AlertDialog(
-            onDismissRequest = { showVideoHandoff = false },
-            title = { Text("Open video in an editor?") },
-            text = { Text("Android will show compatible apps. You choose which app receives access to this selected video. JARVIS does not send it to an AI service.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    showVideoHandoff = false
-                    val uri = videoUri
-                    if (uri != null) {
-                        val editIntent = Intent(Intent.ACTION_EDIT).apply {
-                            setDataAndType(uri, "video/*")
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                        }
-                        runCatching {
-                            context.startActivity(Intent.createChooser(editIntent, "Choose video editor"))
-                        }.onFailure {
-                            onStatus("No compatible video editor was found. Install a trusted editor and try again.")
-                        }
-                    }
-                }) { Text("Choose editor") }
-            },
-            dismissButton = { TextButton(onClick = { showVideoHandoff = false }) { Text("Cancel") } }
-        )
-    }
 }
