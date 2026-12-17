@@ -114,6 +114,9 @@ fun JarvisApp(
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("jarvis_preferences", android.content.Context.MODE_PRIVATE) }
     var assistantName by remember { mutableStateOf(prefs.getString("assistant_name", "JARVIS") ?: "JARVIS") }
+    var voiceLanguageTag by remember { mutableStateOf(prefs.getString("voice_language", "system") ?: "system") }
+    var speechRate by remember { mutableFloatStateOf(prefs.getFloat("speech_rate", 1.0f)) }
+    var speakReplies by remember { mutableStateOf(prefs.getBoolean("speak_replies", true)) }
     var page by remember { mutableStateOf("Home") }
     var status by remember { mutableStateOf("Systems ready • Local assistant") }
     var message by remember { mutableStateOf("") }
@@ -127,6 +130,17 @@ fun JarvisApp(
     }
     DisposableEffect(tts) {
         onDispose { tts.stop(); tts.shutdown() }
+    }
+
+    fun speakReply(text: String) {
+        if (!ttsReady || text.isBlank()) return
+        val locale = if (voiceLanguageTag == "system") Locale.getDefault() else Locale.forLanguageTag(voiceLanguageTag)
+        val languageResult = tts.setLanguage(locale)
+        if (languageResult == TextToSpeech.LANG_MISSING_DATA || languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+            tts.setLanguage(Locale.getDefault())
+        }
+        tts.setSpeechRate(speechRate)
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
     }
 
     val brain = remember { LocalBrain() }
@@ -171,20 +185,25 @@ fun JarvisApp(
             if (spoken.isNotBlank()) {
                 message = spoken
                 reply = respondTo(spoken)
-                if (ttsReady) tts.speak(reply, TextToSpeech.QUEUE_FLUSH, android.os.Bundle(), "jarvis_reply")
+                if (speakReplies) speakReply(reply)
             }
         }
     }
+    fun startVoiceRecognition() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (voiceLanguageTag == "system") Locale.getDefault().toLanguageTag() else voiceLanguageTag)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, if (voiceLanguageTag == "system") Locale.getDefault().toLanguageTag() else voiceLanguageTag)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to $assistantName")
+        }
+        runCatching { speechResult.launch(intent) }
+            .onFailure { status = "Speech recognition service is unavailable on this device" }
+    }
     val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) {
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
-                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to $assistantName")
-            }
-            runCatching { speechResult.launch(intent) }
-                .onFailure { status = "Speech recognition service is unavailable on this device" }
-        } else status = "Microphone permission was not granted"
+        if (granted) startVoiceRecognition()
+        else status = "Microphone permission was not granted"
     }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Cyan, background = Navy, surface = Panel,
@@ -268,22 +287,21 @@ fun JarvisApp(
                                 message, { message = it }, reply,
                                 onSend = {
                                     reply = respondTo(message)
-                                    status = "Handled by offline brain • No cloud request"
-                                    if (ttsReady) tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
+                                    if (speakReplies) speakReply(reply)
                                 },
                                 onSpeak = {
                                     if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-                                        android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
-                                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to $assistantName")
-                                        }
-                                        runCatching { speechResult.launch(intent) }
-                                            .onFailure { status = "Speech recognition service unavailable" }
-                                    } else microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                                        android.content.pm.PackageManager.PERMISSION_GRANTED) startVoiceRecognition()
+                                    else microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
                                 },
-                                onStopSpeaking = { tts.stop() }
+                                onSpeakReply = { speakReply(reply) },
+                                onStopSpeaking = { tts.stop() },
+                                voiceLanguageTag = voiceLanguageTag,
+                                onVoiceLanguageChange = { voiceLanguageTag = it; prefs.edit().putString("voice_language", it).apply() },
+                                speechRate = speechRate,
+                                onSpeechRateChange = { speechRate = it; prefs.edit().putFloat("speech_rate", it).apply() },
+                                speakReplies = speakReplies,
+                                onSpeakRepliesChange = { speakReplies = it; prefs.edit().putBoolean("speak_replies", it).apply() }
                             )
                             "Notes" -> NotesScreen(prefs, EncryptedLocalStore(context), onStatus = { status = it })
                             "Code" -> CodeLabScreen { status = it }
@@ -333,18 +351,41 @@ private fun AssistantScreen(
     reply: String,
     onSend: () -> Unit,
     onSpeak: () -> Unit,
-    onStopSpeaking: () -> Unit
+    onSpeakReply: () -> Unit,
+    onStopSpeaking: () -> Unit,
+    voiceLanguageTag: String,
+    onVoiceLanguageChange: (String) -> Unit,
+    speechRate: Float,
+    onSpeechRateChange: (Float) -> Unit,
+    speakReplies: Boolean,
+    onSpeakRepliesChange: (Boolean) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("VOICE & CHAT", color = Cyan, fontSize = 20.sp)
-        Text("Basic commands run locally. Speech recognition may use the speech service configured on your phone.",
+        Text("Tap to speak. Choose recognition language and reply settings below. Speech recognition may use the speech service configured on your phone.",
             color = Muted, fontSize = 12.sp)
+        Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("VOICE LANGUAGE", color = Cyan, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("system" to "Device", "en-IN" to "English", "hi-IN" to "Hindi").forEach { (tag, label) ->
+                        FilterChip(selected = voiceLanguageTag == tag, onClick = { onVoiceLanguageChange(tag) }, label = { Text(label) })
+                    }
+                }
+                Text("SPEAKING SPEED • ${String.format(Locale.getDefault(), "%.1fx", speechRate)}", color = Cyan, fontSize = 12.sp)
+                Slider(value = speechRate, onValueChange = onSpeechRateChange, valueRange = 0.8f..1.2f, steps = 3)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Speak replies automatically", color = Color.White, fontSize = 12.sp)
+                    Switch(checked = speakReplies, onCheckedChange = onSpeakRepliesChange)
+                }
+            }
+        }
         Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
             Column(Modifier.padding(14.dp)) {
                 Text("ASSISTANT", color = Cyan, fontSize = 11.sp)
                 Text(reply, color = Color.White)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = onSpeak) { Text("Speak reply") }
+                    TextButton(onClick = onSpeakReply) { Text("Speak reply") }
                     TextButton(onClick = onStopSpeaking) { Text("Stop") }
                 }
             }
@@ -358,7 +399,7 @@ private fun AssistantScreen(
                 Text(" Voice")
             }
         }
-        Text("Try: “What time is it?”, “What is today's date?”, or “Help”.",
+        Text("Try: “What time is it?”, “What is today's date?”, “Open notes”, “Ask ChatGPT …”, or “Search the web for …”.",
             color = Muted, fontSize = 12.sp)
         Text("Privacy: voice recognition is started only when you tap Voice and grant microphone permission. The selected speech service may process audio under its own privacy policy.",
             color = Muted, fontSize = 11.sp)
