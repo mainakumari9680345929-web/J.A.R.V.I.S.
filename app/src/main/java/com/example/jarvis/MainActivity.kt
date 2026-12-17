@@ -53,6 +53,9 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Prevent screenshots and task-switcher previews from exposing private JARVIS screens.
+        window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE,
+            android.view.WindowManager.LayoutParams.FLAG_SECURE)
         val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
@@ -99,6 +102,12 @@ class MainActivity : FragmentActivity() {
                 onLock = { authenticated = false }
             )
         }
+    }
+
+    override fun onStop() {
+        // Re-authenticate after JARVIS leaves the foreground (including app switching).
+        authenticated = false
+        super.onStop()
     }
 }
 
@@ -230,7 +239,7 @@ fun JarvisApp(
                                 },
                                 onStopSpeaking = { tts.stop() }
                             )
-                            "Notes" -> NotesScreen(prefs, onStatus = { status = it })
+                            "Notes" -> NotesScreen(prefs, EncryptedLocalStore(context), onStatus = { status = it })
                             "Code" -> CodeLabScreen { status = it }
                             "Web Search" -> WebSearchScreen(
                                 query = webQuery,
@@ -311,16 +320,36 @@ private fun AssistantScreen(
 }
 
 @Composable
-private fun NotesScreen(prefs: android.content.SharedPreferences, onStatus: (String) -> Unit) {
+private fun NotesScreen(
+    prefs: android.content.SharedPreferences,
+    secureStore: EncryptedLocalStore,
+    onStatus: (String) -> Unit
+) {
     val notes = remember {
         mutableStateListOf<String>().apply {
-            addAll(prefs.getStringSet("private_notes", emptySet())?.toList().orEmpty())
+            // One-time migration: encrypt existing legacy notes, then remove plaintext preference.
+            val legacy = prefs.getStringSet("private_notes", emptySet())?.toList().orEmpty()
+            val saved = runCatching { secureStore.getString("private_notes") }.getOrNull()
+            if (saved == null && legacy.isNotEmpty()) {
+                secureStore.putString("private_notes", org.json.JSONArray(legacy).toString())
+            }
+            val encryptedNotes = runCatching {
+                org.json.JSONArray(secureStore.getString("private_notes") ?: "[]")
+            }.getOrNull()
+            if (encryptedNotes != null) {
+                for (i in 0 until encryptedNotes.length()) {
+                    encryptedNotes.optString(i).takeIf { it.isNotBlank() }?.let(::add)
+                }
+            } else addAll(legacy)
+            if (legacy.isNotEmpty() && saved == null) {
+                prefs.edit().remove("private_notes").apply()
+            }
         }
     }
     var draft by remember { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("PRIVATE NOTES", color = Cyan, fontSize = 20.sp)
-        Text("Notes are stored in this app's private preferences on this device. They are not synced.",
+        Text("Notes are encrypted at rest with an Android Keystore key. They stay on this device and are not synced.",
             color = Muted, fontSize = 12.sp)
         OutlinedTextField(value = draft, onValueChange = { draft = it.take(500) },
             label = { Text("Write a note") }, modifier = Modifier.fillMaxWidth())
@@ -328,7 +357,7 @@ private fun NotesScreen(prefs: android.content.SharedPreferences, onStatus: (Str
             val note = draft.trim()
             if (note.isNotEmpty()) {
                 notes.add(0, note)
-                prefs.edit().putStringSet("private_notes", notes.toSet()).apply()
+                secureStore.putString("private_notes", org.json.JSONArray(notes).toString())
                 draft = ""
                 onStatus("Note saved locally")
             }
@@ -340,7 +369,7 @@ private fun NotesScreen(prefs: android.content.SharedPreferences, onStatus: (Str
                     Text(note, color = Color.White, modifier = Modifier.weight(1f))
                     TextButton(onClick = {
                         notes.removeAt(index)
-                        prefs.edit().putStringSet("private_notes", notes.toSet()).apply()
+                        secureStore.putString("private_notes", org.json.JSONArray(notes).toString())
                         onStatus("Note deleted")
                     }) { Text("Delete") }
                 }
@@ -552,8 +581,8 @@ private fun CodeLabScreen(onStatus: (String) -> Unit) {
                 val safeName = filename.substringAfterLast('/').substringAfterLast('\\')
                     .filter { it.isLetterOrDigit() || it == '.' || it == '_' || it == '-' }
                     .take(64).ifBlank { "code.txt" }
-                File(context.filesDir, safeName).writeText(code)
-                note = "Saved locally as $safeName"
+                EncryptedLocalStore(context).putString("code_$safeName", code)
+                note = "Saved encrypted locally as $safeName"
                 onStatus(note)
             }) { Icon(Icons.Default.Save, null); Text(" Save locally") }
             OutlinedButton(onClick = {
