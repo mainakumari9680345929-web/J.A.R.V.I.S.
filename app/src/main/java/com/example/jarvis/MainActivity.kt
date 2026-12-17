@@ -10,9 +10,6 @@ import android.os.Looper
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import androidx.fragment.app.FragmentActivity
-import androidx.biometric.BiometricPrompt
-import androidx.biometric.BiometricManager
-import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,54 +47,47 @@ private val Muted = Color(0xFFAAC1D2)
 
 class MainActivity : FragmentActivity() {
     private var authenticated by mutableStateOf(false)
-    private var authenticationMessage by mutableStateOf("Authenticate with your phone's screen lock or biometric to open JARVIS.")
+    private var pinConfigured by mutableStateOf(false)
+    private var authenticationMessage by mutableStateOf("Create a private JARVIS PIN to protect this app.")
+    private lateinit var pinAuth: JarvisPinAuth
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Prevent screenshots and task-switcher previews from exposing private JARVIS screens.
         window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE,
             android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    authenticated = true
-                    authenticationMessage = "Owner authentication successful."
-                }
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    authenticated = false
-                    authenticationMessage = "Authentication not completed: $errString"
-                }
-                override fun onAuthenticationFailed() {
-                    authenticationMessage = "Authentication not recognized. Try again."
-                }
-            })
-        val promptInfo = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock JARVIS")
-            .setSubtitle("Verify with your device credential or strong biometric")
-            .setAllowedAuthenticators(
-                BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
-            )
-            .build()
+        pinAuth = JarvisPinAuth(EncryptedLocalStore(this))
+        pinConfigured = pinAuth.isConfigured()
         setContent {
             JarvisApp(
                 authenticated = authenticated,
+                pinConfigured = pinConfigured,
                 authenticationMessage = authenticationMessage,
-                onAuthenticate = {
-                    val availability = BiometricManager.from(this).canAuthenticate(
-                        BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                            BiometricManager.Authenticators.DEVICE_CREDENTIAL
-                    )
-                    if (availability == BiometricManager.BIOMETRIC_SUCCESS) {
-                        prompt.authenticate(promptInfo)
+                onSetupPin = { pin, confirmation ->
+                    if (pin.length < 6 || pin.length > 12 || pin.any { !it.isDigit() }) {
+                        authenticationMessage = "Use a PIN containing 6–12 digits."
+                    } else if (pin != confirmation) {
+                        authenticationMessage = "The PIN entries do not match. Try again."
                     } else {
-                        authenticationMessage = when (availability) {
-                            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ->
-                                "Set up a screen lock or enroll a strong biometric in Android Settings first."
-                            BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE ->
-                                "No supported biometric hardware. Use a configured device screen lock."
-                            else -> "Device authentication is unavailable. Check your Android screen-lock settings."
-                        }
+                        runCatching { pinAuth.setPin(pin) }
+                            .onSuccess {
+                                pinConfigured = true
+                                authenticated = true
+                                authenticationMessage = "Private JARVIS PIN created."
+                            }
+                            .onFailure {
+                                authenticationMessage = "Could not securely save the JARVIS PIN. Try again."
+                            }
+                    }
+                },
+                onAuthenticate = { pin ->
+                    val valid = runCatching { pinAuth.verify(pin) }.getOrDefault(false)
+                    if (valid) {
+                        authenticated = true
+                        authenticationMessage = "JARVIS PIN accepted."
+                    } else {
+                        authenticated = false
+                        authenticationMessage = "Incorrect JARVIS PIN. Try again."
                     }
                 },
                 onLock = { authenticated = false }
@@ -106,7 +96,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onStop() {
-        // Re-authenticate after JARVIS leaves the foreground (including app switching).
+        // Re-authenticate with the private JARVIS PIN after leaving the foreground.
         authenticated = false
         super.onStop()
     }
@@ -115,8 +105,10 @@ class MainActivity : FragmentActivity() {
 @Composable
 fun JarvisApp(
     authenticated: Boolean,
+    pinConfigured: Boolean,
     authenticationMessage: String,
-    onAuthenticate: () -> Unit,
+    onSetupPin: (String, String) -> Unit,
+    onAuthenticate: (String) -> Unit,
     onLock: () -> Unit
 ) {
     val context = LocalContext.current
@@ -193,14 +185,47 @@ fun JarvisApp(
                 }
                 Spacer(Modifier.height(14.dp))
                 if (!authenticated) {
+                    var pinInput by remember { mutableStateOf("") }
+                    var pinConfirmation by remember { mutableStateOf("") }
                     Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
-                        Column(Modifier.padding(20.dp)) {
+                        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("$assistantName LOCKED", color = Cyan, fontSize = 20.sp)
-                            Text("Private features stay hidden until Android device authentication succeeds.", color = Muted)
-                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                if (pinConfigured) "Enter your separate JARVIS PIN. Your phone's screen-lock PIN will not unlock this app."
+                                else "Create a separate 6–12 digit JARVIS PIN. Do not reuse your phone's screen-lock PIN.",
+                                color = Muted
+                            )
+                            OutlinedTextField(
+                                value = pinInput,
+                                onValueChange = { pinInput = it.filter(Char::isDigit).take(12) },
+                                label = { Text(if (pinConfigured) "JARVIS PIN" else "Create JARVIS PIN") },
+                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (!pinConfigured) {
+                                OutlinedTextField(
+                                    value = pinConfirmation,
+                                    onValueChange = { pinConfirmation = it.filter(Char::isDigit).take(12) },
+                                    label = { Text("Confirm JARVIS PIN") },
+                                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                             Text(authenticationMessage, color = Muted, fontSize = 12.sp)
-                            Spacer(Modifier.height(12.dp))
-                            Button(onClick = onAuthenticate) { Text("Authenticate to unlock") }
+                            Button(
+                                onClick = {
+                                    if (pinConfigured) onAuthenticate(pinInput)
+                                    else onSetupPin(pinInput, pinConfirmation)
+                                    pinInput = ""
+                                    pinConfirmation = ""
+                                },
+                                enabled = pinInput.length >= 6 && (pinConfigured || pinConfirmation.length >= 6),
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(if (pinConfigured) "Unlock JARVIS" else "Create private PIN") }
                         }
                     }
                 } else {
