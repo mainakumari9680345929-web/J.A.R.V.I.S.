@@ -152,6 +152,7 @@ fun JarvisApp(
     var page by remember { mutableStateOf("Home") }
     var status by remember { mutableStateOf("Systems ready • Local assistant") }
     var message by remember { mutableStateOf("") }
+    var assistantCloudMode by remember { mutableStateOf(prefs.getBoolean("assistant_cloud_mode", false)) }
     var webQuery by remember { mutableStateOf("") }
     var pendingAiPrompt by remember { mutableStateOf("") }
     var pendingAiProvider by remember { mutableStateOf(MultiModelAiEngine.Provider.AUTO) }
@@ -221,13 +222,25 @@ fun JarvisApp(
         return result.text
     }
 
+    fun sendAssistantInput(input: String) {
+        if (assistantCloudMode) {
+            pendingAiPrompt = input
+            pendingAiProvider = MultiModelAiEngine.Provider.AUTO
+            page = "AI Brain"
+            reply = "Opening optional cloud AI. Review the prompt and confirm before anything is sent."
+            status = "Cloud AI selected • confirmation required"
+        } else {
+            reply = respondTo(input)
+        }
+        if (speakReplies) speakReply(reply)
+    }
+
     val speechResult = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
             if (spoken.isNotBlank()) {
                 message = spoken
-                reply = respondTo(spoken)
-                if (speakReplies) speakReply(reply)
+                sendAssistantInput(spoken)
             }
         }
     }
@@ -327,10 +340,13 @@ fun JarvisApp(
                             )
                             "Assistant" -> AssistantScreen(
                                 message, { message = it }, reply,
-                                onSend = {
-                                    reply = respondTo(message)
-                                    if (speakReplies) speakReply(reply)
+                                cloudMode = assistantCloudMode,
+                                onCloudModeChange = {
+                                    assistantCloudMode = it
+                                    prefs.edit().putBoolean("assistant_cloud_mode", it).apply()
+                                    status = if (it) "Optional cloud AI selected" else "Free offline AI selected"
                                 },
+                                onSend = { sendAssistantInput(message) },
                                 onSpeak = {
                                     if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
                                         android.content.pm.PackageManager.PERMISSION_GRANTED) startVoiceRecognition()
@@ -391,6 +407,8 @@ private fun AssistantScreen(
     message: String,
     onMessageChange: (String) -> Unit,
     reply: String,
+    cloudMode: Boolean,
+    onCloudModeChange: (Boolean) -> Unit,
     onSend: () -> Unit,
     onSpeak: () -> Unit,
     onSpeakReply: () -> Unit,
@@ -404,6 +422,17 @@ private fun AssistantScreen(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("VOICE & CHAT", color = Cyan, fontSize = 20.sp)
+        Text("Choose how JARVIS answers. Free Offline works without an API key; Cloud AI is optional and may require paid provider access.", color = Muted, fontSize = 12.sp)
+        Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("AI MODE", color = Cyan, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !cloudMode, onClick = { onCloudModeChange(false) }, label = { Text("Free Offline") })
+                    FilterChip(selected = cloudMode, onClick = { onCloudModeChange(true) }, label = { Text("Cloud AI") })
+                }
+                Text(if (cloudMode) "Cloud mode opens AI Brain; review and confirm each request before sending." else "Runs LocalBrain on this phone. No API key or internet is needed, but answers are limited.", color = Muted, fontSize = 11.sp)
+            }
+        }
         Text("Tap to speak. Choose recognition language and reply settings below. Speech recognition may use the speech service configured on your phone.",
             color = Muted, fontSize = 12.sp)
         Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
