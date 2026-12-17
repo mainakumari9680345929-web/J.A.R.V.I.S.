@@ -195,7 +195,7 @@ fun JarvisApp(
                     }
                 } else {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        listOf("Home", "Assistant", "AI Brain", "Notes", "Code", "App Intelligence", "External AI", "Device Scan", "Media AI", "Web Search", "Plugins", "Settings").forEach { item ->
+                        listOf("Home", "Assistant", "AI Brain", "Notes", "Code", "App Intelligence", "External AI", "Device Scan", "Media AI", "Media Editor", "Web Search", "Plugins", "Settings").forEach { item ->
                             FilterChip(selected = page == item, onClick = { page = item },
                                 label = { Text(item, fontSize = 11.sp) })
                         }
@@ -207,6 +207,7 @@ fun JarvisApp(
                             "External AI" -> ExternalAiAppIntelligenceScreen(onStatus = { status = it })
                             "Device Scan" -> DeviceScanScreen(onStatus = { status = it })
                             "Media AI" -> MediaUnderstandingScreen(onStatus = { status = it })
+                            "Media Editor" -> PhotoVideoEditingScreen(onStatus = { status = it })
                             "AI Brain" -> AiBrainScreen(cloudBrain = remember { OpenAiCloudBrain(context) }, onStatus = { status = it })
                             "Assistant" -> AssistantScreen(
                                 message, { message = it }, reply,
