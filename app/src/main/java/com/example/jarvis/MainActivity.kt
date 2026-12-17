@@ -771,6 +771,7 @@ private fun AiBrainScreen(
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("jarvis_preferences", android.content.Context.MODE_PRIVATE) }
     val engine = remember { MultiModelAiEngine(context, cloudBrain) }
+    val localBrain = remember { LocalBrain() }
     var provider by remember(initialProvider) { mutableStateOf(initialProvider) }
     var apiKeyDraft by remember { mutableStateOf("") }
     var openAiModel by remember { mutableStateOf(prefs.getString("ai_model", MultiModelAiEngine.DEFAULT_OPENAI_MODEL) ?: MultiModelAiEngine.DEFAULT_OPENAI_MODEL) }
@@ -890,10 +891,20 @@ private fun AiBrainScreen(
             enabled = selectedProviderConfigured && prompt.isNotBlank() && !busy,
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (busy) "Thinking…" else "Ask ${provider.name} (confirm first)") }
+        OutlinedButton(
+            onClick = {
+                val localReply = localBrain.respond(prompt.trim(), "JARVIS")
+                answer = localReply.text
+                answerMeta = "OFFLINE • FREE • ON THIS DEVICE • ${localReply.intent}"
+                onStatus("Offline AI Brain • ${localReply.intent}")
+            },
+            enabled = prompt.isNotBlank() && !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Ask Offline — Free, no API key") }
         if (!selectedProviderConfigured) {
-            Text("Connect the selected provider first. AUTO needs at least one configured provider.", color = Muted, fontSize = 11.sp)
+            Text("Cloud AI is optional. Use Ask Offline for supported questions without an API key or internet connection.", color = Muted, fontSize = 11.sp)
         }
-        Text("Privacy: only the text in this box is sent after you approve. The request goes to one selected provider, not both. Do not send passwords, API keys, private notes, or sensitive personal information.", color = Muted, fontSize = 11.sp)
+        Text("Offline answers use a small built-in knowledge set and may not know every question. Cloud requests send only the prompt you approve. Never enter passwords, API keys, or private notes.", color = Muted, fontSize = 11.sp)
         Text("Cloud providers process submitted prompts under their own terms. API usage may cost money; review pricing with a parent/guardian before use.", color = Muted, fontSize = 11.sp)
     }
 
