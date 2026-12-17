@@ -38,12 +38,38 @@ class ToolRouter {
         val input = normalize(rawInput)
         if (input.isBlank()) return ToolRoute.NotMatched()
 
-        val searchPrefix = listOf("search web for ", "web search for ", "search for ").firstOrNull { input.startsWith(it) }
+        val aiCommands = listOf(
+            Triple("ask chatgpt ", "cloud_ai_openai", "OpenAI"),
+            Triple("ask openai ", "cloud_ai_openai", "OpenAI"),
+            Triple("ask claude ", "cloud_ai_claude", "Claude"),
+            Triple("ask online ai ", "cloud_ai_auto", "online AI"),
+            Triple("ask jarvis ai ", "cloud_ai_auto", "online AI")
+        )
+        for ((prefix, toolId, providerName) in aiCommands) {
+            if (input.startsWith(prefix)) {
+                val prompt = input.removePrefix(prefix).trim()
+                if (prompt.isNotBlank()) {
+                    return ToolRoute.Navigate(
+                        "AI Brain",
+                        toolId,
+                        prompt
+                    )
+                }
+            }
+        }
+
+        val searchPrefix = listOf(
+            "search the web for ",
+            "search web for ",
+            "web search for ",
+            "google for ",
+            "search for "
+        ).firstOrNull { input.startsWith(it) }
         if (searchPrefix != null) {
             val query = input.removePrefix(searchPrefix).trim()
             if (query.isNotBlank()) return ToolRoute.Navigate("Web Search", "web_search", query)
         }
-        if (input in listOf("web search", "open web search", "search the web")) {
+        if (input in listOf("web search", "open web search", "search the web", "open google")) {
             return ToolRoute.Navigate("Web Search", "web_search")
         }
 
