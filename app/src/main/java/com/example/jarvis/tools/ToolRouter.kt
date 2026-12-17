@@ -106,4 +106,6 @@ class ToolRouter {
     private fun normalize(value: String): String =
         value.lowercase().trim().replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
             .replace(Regex("\\s+"), " ")
+            .removePrefix("jarvis ")
+            .trim()
 }
