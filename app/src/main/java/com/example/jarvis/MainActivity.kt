@@ -2,9 +2,13 @@ package com.example.jarvis
 
 import android.Manifest
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognizerIntent
@@ -50,6 +54,15 @@ class MainActivity : FragmentActivity() {
     private var pinConfigured by mutableStateOf(false)
     private var authenticationMessage by mutableStateOf("Create a private JARVIS PIN to protect this app.")
     private lateinit var pinAuth: JarvisPinAuth
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                authenticated = false
+                authenticationMessage = "Phone locked • unlock JARVIS with your PIN after unlocking the phone."
+            }
+        }
+    }
+    private var screenOffReceiverRegistered = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,6 +71,14 @@ class MainActivity : FragmentActivity() {
             android.view.WindowManager.LayoutParams.FLAG_SECURE)
         pinAuth = JarvisPinAuth(EncryptedLocalStore(this))
         pinConfigured = pinAuth.isConfigured()
+        val screenOffFilter = IntentFilter(Intent.ACTION_SCREEN_OFF)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(screenOffReceiver, screenOffFilter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(screenOffReceiver, screenOffFilter)
+        }
+        screenOffReceiverRegistered = true
         setContent {
             JarvisApp(
                 authenticated = authenticated,
@@ -95,10 +116,21 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    override fun onStop() {
-        // Re-authenticate with the private JARVIS PIN after leaving the foreground.
-        authenticated = false
-        super.onStop()
+    override fun onStart() {
+        super.onStart()
+        // If Android is currently showing the secure lock screen, keep JARVIS locked.
+        val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+        if (keyguard.isKeyguardLocked) {
+            authenticated = false
+        }
+    }
+
+    override fun onDestroy() {
+        if (screenOffReceiverRegistered) {
+            unregisterReceiver(screenOffReceiver)
+            screenOffReceiverRegistered = false
+        }
+        super.onDestroy()
     }
 }
 
@@ -147,6 +179,16 @@ fun JarvisApp(
     val toolRouter = remember { ToolRouter() }
 
     fun respondTo(input: String): String {
+        val normalizedCommand = input.lowercase(Locale.ROOT)
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (normalizedCommand.contains("unlock my phone") ||
+            normalizedCommand == "unlock phone" ||
+            normalizedCommand.endsWith(" unlock phone")) {
+            status = "Android screen-lock authentication required"
+            return "I cannot bypass or disable your Android screen lock. Please unlock your phone using its normal PIN, pattern, password, or biometric method."
+        }
         when (val route = toolRouter.route(input)) {
             is ToolRoute.Navigate -> {
                 page = route.destination
