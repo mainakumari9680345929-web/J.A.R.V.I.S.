@@ -390,8 +390,8 @@ private fun PluginsScreen() {
         Triple("OpenAI Cloud Brain", "Available • Requires your own API key and approval for each request.", "SETUP REQUIRED"),
         Triple("Photo Understanding", "Available • User-selected photo analysis after explicit upload approval.", "SETUP REQUIRED"),
         Triple("Video Understanding", "Available • Analyzes up to three sampled still frames after approval; no audio upload.", "SETUP REQUIRED"),
-        Triple("Photo Editor", "Built-in • Local brightness, contrast, saturation and rotation; saves a separate edited copy.", "ACTIVE"),
-        Triple("Video Editor", "Available • Hands the selected video to an editor app you choose through Android.", "EXTERNAL APP"),
+        Triple("Photo Editor", "Built-in • Local brightness, contrast, saturation and rotation; saves a separate edited photo copy.", "ACTIVE"),
+        Triple("Video Editor", "Built-in • Trim clips, optionally add a looping background audio track, and export a separate MP4 using Media3.", "ACTIVE"),
         Triple("External AI & App Sharing", "Available • Android share chooser; you choose the receiving app and content.", "ACTIVE")
     )
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
