@@ -390,6 +390,8 @@ private fun PluginsScreen() {
         Triple("OpenAI Cloud Brain", "Available • Requires your own API key and approval for each request.", "SETUP REQUIRED"),
         Triple("Photo Understanding", "Available • User-selected photo analysis after explicit upload approval.", "SETUP REQUIRED"),
         Triple("Video Understanding", "Available • Analyzes up to three sampled still frames after approval; no audio upload.", "SETUP REQUIRED"),
+        Triple("Photo Editor", "Built-in • Local brightness, contrast, saturation and rotation; saves a separate edited copy.", "ACTIVE"),
+        Triple("Video Editor", "Available • Hands the selected video to an editor app you choose through Android.", "EXTERNAL APP"),
         Triple("External AI & App Sharing", "Available • Android share chooser; you choose the receiving app and content.", "ACTIVE")
     )
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -407,7 +409,7 @@ private fun PluginsScreen() {
                 }
             }
         }
-        Text("Safety: this screen does not download plugin code or connect accounts. Web searches leave JARVIS only after you tap Search and are sent to Google in your browser. External app sharing always uses Android’s visible chooser. JARVIS cannot secretly read other apps or access their accounts. Automatic multi-provider comparison and media editing are not implemented yet.",
+        Text("Safety: this screen does not download plugin code or connect accounts. Web searches leave JARVIS only after you tap Search and are sent to Google in your browser. External app sharing always uses Android’s visible chooser. JARVIS cannot secretly read other apps or access their accounts. Automatic multi-provider comparison and built-in video timeline editing are not implemented. Photo adjustments run locally; video editing depends on a compatible editor app you choose.",
             color = Muted, fontSize = 11.sp)
     }
 }
