@@ -1,43 +1,33 @@
-# JARVIS Android Project — prototype 0.3.0
+# JARVIS Android — v0.4.0 development
 
-This is an Android Studio source project for a privacy-first personal-assistant prototype.
+JARVIS is a privacy-first Android assistant project. This branch is the staged v0.4.0 implementation; it is not yet a finished release APK.
 
-## Included
-- Dark JARVIS-inspired Compose interface
-- Home dashboard and Code Lab
-- Editable code area with language starter templates
-- Save code to the app's private internal storage
-- Safe in-app lock action; it does not erase or damage phone data
-- Settings page to rename the assistant; name is saved locally and survives app restarts
-- No Internet or microphone permission in this prototype
+## Current foundation milestone
 
-## Not implemented yet
-- Voice input, wake phrase, speech output
-- Online AI connection or internet search
-- Offline language model
-- Real owner authentication with Android BiometricPrompt
-- Secure guest/owner separation
-- Signed self-updates, isolated update testing, compatibility checks and rollback
-- Syntax highlighting, project tree, compiler or code execution
+- Restored a standard Gradle multi-module layout with an `:app` Android application module.
+- Preserved the Compose dashboard, local Code Lab and assistant display-name setting.
+- Added a baseline Android configuration unit test and GitHub Actions build workflow.
+- Kept the original v0.3.0 branch unchanged.
+- No paid API, provider key, backend or subscription is required for this foundation milestone.
 
-The interface's local lock is only a prototype and is not a security boundary. Do not store secrets in this prototype.
+## Not yet implemented in this milestone
+
+Biometric owner authentication, secure guest separation, voice input/output, hybrid AI provider adapters, local encrypted memory, approved-app automation, website learning, reusable command routines, coding AI, multi-phone pairing and signed updates remain future milestones. The existing media-understanding source is staged outside the Android source set because its former OpenAI-only dependency does not meet the project's free-provider requirement.
 
 ## Build
-1. Install Android Studio (current stable), JDK 17, and Android SDK Platform 35.
-2. Open this folder in Android Studio.
-3. Allow Gradle sync to finish.
-4. Connect an Android phone with USB debugging enabled, or start an emulator.
-5. Select **Run**.
 
-To create an APK: **Build → Build Bundle(s) / APK(s) → Build APK(s)**.
+The GitHub Actions workflow installs JDK 17 and Gradle 8.9, then runs:
 
-## Device compatibility
-The app uses minSdk 26 (Android 8.0+) and targets SDK 35. Actual performance on a Motorola Edge 60 Fusion must be tested on the device.
+```bash
+gradle :app:testDebugUnitTest :app:assembleDebug
+```
 
-## Privacy and safety design
-- No network permission is declared, so this prototype cannot send code or personal data to a cloud AI.
-- Saved code is stored in the app's private files directory.
-- The app does not execute code.
-- The lock action only changes the app's visible state; it does not wipe files or lock the Android device.
+For local Android Studio builds, open the repository root with Android Studio and use a compatible JDK 17 / Android SDK Platform 35 installation.
 
-This is source code, not a compiled or tested APK. Build and test it in Android Studio before installing it.
+## Privacy and cost
+
+The foundation build does not request microphone, accessibility, or network permissions. It does not send data to a cloud provider. The Code Lab stores files in the app-private directory and does not execute generated code. Future online features must be optional, disclose data sent, and offer a free/offline alternative where practical. Free provider quotas are not guaranteed to be unlimited.
+
+## Release status
+
+This is source code on `feature/jarvis-v0.4.0-full-app`, not a verified final APK. Do not install or describe it as the completed assistant until the full test and device verification process is complete.
