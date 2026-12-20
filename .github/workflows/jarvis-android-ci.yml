@@ -22,12 +22,14 @@ jobs:
       - name: Verify source archive exists
         run: test -f JARVIS-Android-v0.4.1-hardening-source.zip
 
-      - name: Extract Android project
+      - name: Extract and locate Android project
         run: |
           mkdir -p build-source
           unzip -q JARVIS-Android-v0.4.1-hardening-source.zip -d build-source
-          test -f build-source/settings.gradle.kts
-          test -f build-source/app/build.gradle.kts
+          PROJECT_DIR="$(dirname "$(find build-source -type f -name settings.gradle.kts -print -quit)")"
+          test -n "$PROJECT_DIR"
+          test -f "$PROJECT_DIR/app/build.gradle.kts"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -41,11 +43,11 @@ jobs:
           gradle-version: "8.11.1"
 
       - name: Run unit tests
-        working-directory: build-source
+        working-directory: ${{ env.PROJECT_DIR }}
         run: gradle --no-daemon testDebugUnitTest
 
       - name: Build debug APK
-        working-directory: build-source
+        working-directory: ${{ env.PROJECT_DIR }}
         run: gradle --no-daemon assembleDebug
 
       - name: Upload test reports
@@ -53,7 +55,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: jarvis-v0.4.1-test-reports
-          path: build-source/app/build/reports/tests/
+          path: ${{ env.PROJECT_DIR }}/app/build/reports/tests/
           if-no-files-found: ignore
 
       - name: Upload debug APK
@@ -61,4 +63,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: jarvis-v0.4.1-debug-apk
-          path: build-source/app/build/outputs/apk/debug/*.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
